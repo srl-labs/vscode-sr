@@ -64,6 +64,11 @@
 				"title": "SR Syntax: New SR Config"
 			},
 			{
+				"command": "srSyntax.refreshServices",
+				"title": "SR Syntax: Refresh Services",
+				"icon": "$(refresh)"
+			},
+			{
 				"command": "srSyntax.restartServer",
 				"title": "SR Syntax: Restart Language Server"
 			},
@@ -86,7 +91,32 @@
 				"icon": "$(search)"
 			}
 		],
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "sr",
+					"title": "Nokia SR",
+					"icon": "assets/activitybar.svg"
+				}
+			]
+		},
+		"views": {
+			"sr": [
+				{
+					"id": "srSyntax.services",
+					"name": "Services",
+					"when": "srSyntax.activeDocIsSros"
+				}
+			]
+		},
 		"menus": {
+			"view/title": [
+				{
+					"command": "srSyntax.refreshServices",
+					"when": "view == srSyntax.services",
+					"group": "navigation"
+				}
+			],
 			"editor/title": [
 				{
 					"command": "srSyntax.toggleFormat",
@@ -99,6 +129,16 @@
 					"group": "navigation"
 				}
 			]
+		},
+		"configuration": {
+			"title": "SR Linux & SR OS Laguage Server",
+			"properties": {
+				"srSyntax.srplsPath": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "Path to custom srpls language server binary."
+				}
+			}
 		},
 		"configurationDefaults": {
 			"[sros]": {

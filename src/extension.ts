@@ -12,6 +12,7 @@ import { sros } from './sros';
 import { srlinux } from './srlinux';
 import * as semver from 'semver';
 import * as utils from './utils';
+import { registerServicesTree } from './servicesTree';
 
 const SRPLS_REPO = 'srl-labs/srpls';
 
@@ -157,6 +158,9 @@ export async function activate(context: vscode.ExtensionContext) {
 			await gotoPath();
 		}),
 	);
+
+	registerServicesTree(context, getClientForDocument);
+	updateStatusBar();
 }
 
 function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
@@ -216,6 +220,10 @@ function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
 
 function updateStatusBar() {
 	const editor = vscode.window.activeTextEditor;
+	vscode.commands.executeCommand(
+		'setContext', 'srSyntax.activeDocIsSros', editor?.document.languageId === 'sros'
+	);
+
 	if (!editor) {
 		versionStatusBar.hide();
 		platformStatusBar.hide();
@@ -533,6 +541,15 @@ export async function deactivate(): Promise<void> {
 }
 
 async function getOrDownloadSrpls(extensionPath: string): Promise<string> {
+	const customPath = vscode.workspace.getConfiguration('srSyntax').get<string>('srplsPath')?.trim();
+	if (customPath) {
+		const binPath = customPath;
+		if (!fs.existsSync(binPath)) {
+			throw new Error(`srpls binary not found (check "srSyntax.srplsPath"): ${binPath}`);
+		}
+		return binPath;
+	}
+
 	const ext = process.platform === 'win32' ? '.exe' : '';
 
 	const plat = PLATFORMS[process.platform];
