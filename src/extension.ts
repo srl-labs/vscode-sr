@@ -10,6 +10,7 @@ import {
 } from './nos';
 import { sros } from './sros';
 import { srlinux } from './srlinux';
+import { InventoryProvider, copyAddress } from './inventory';
 import * as semver from 'semver';
 import * as utils from './utils';
 
@@ -157,10 +158,36 @@ export async function activate(context: vscode.ExtensionContext) {
 			await gotoPath();
 		}),
 	);
+
+	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
+	let inventoryTimer: NodeJS.Timeout | undefined;
+	const refreshSoon = () => {
+		clearTimeout(inventoryTimer);
+		inventoryTimer = setTimeout(() => void inventory.refresh(), 300);
+	};
+	context.subscriptions.push(
+		vscode.window.registerTreeDataProvider('srInventory', inventory),
+		vscode.commands.registerCommand('srSyntax.showInventory', () => vscode.commands.executeCommand('srInventory.focus')),
+		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
+		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
+		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
+		vscode.window.onDidChangeActiveTextEditor(() => void inventory.refresh()),
+		vscode.workspace.onDidChangeTextDocument((e) => {
+			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
+		}),
+	);
+	onDocumentParsed = (uri) => {
+		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
+	};
+	void inventory.refresh();
 }
+
+/** Set once the inventory view exists; called when the server has (re)parsed a document. */
+let onDocumentParsed = (_uri: string) => {};
 
 function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
 	client.onNotification('srpls/formatDetected', (params: { uri: string; format: string }) => {
+		onDocumentParsed(params.uri);
 		const doc = documents.get(params.uri);
 		if (doc) {
 			doc.format = params.format;

@@ -84,9 +84,71 @@
 				"command": "srSyntax.gotoPath",
 				"title": "Go to YANG Path",
 				"icon": "$(search)"
+			},
+			{
+				"command": "srSyntax.showInventory",
+				"title": "Show SR Tree",
+				"icon": "$(list-tree)"
+			},
+			{
+				"command": "srSyntax.inventory.hideDisabled",
+				"title": "Hide Admin-Disabled",
+				"icon": "$(eye)"
+			},
+			{
+				"command": "srSyntax.inventory.showDisabled",
+				"title": "Show Admin-Disabled",
+				"icon": "$(eye-closed)"
+			},
+			{
+				"command": "srSyntax.inventory.copyAddress",
+				"title": "Copy IP Address",
+				"icon": "$(copy)"
 			}
 		],
+		"viewsContainers": {
+			"secondarySidebar": [
+				{
+					"id": "srInventoryContainer",
+					"title": "SR Tree",
+					"icon": "$(list-tree)"
+				}
+			]
+		},
+		"views": {
+			"srInventoryContainer": [
+				{
+					"id": "srInventory",
+					"name": "SR Tree",
+					"when": "resourceLangId == sros"
+				}
+			]
+		},
 		"menus": {
+			"view/title": [
+				{
+					"command": "srSyntax.inventory.hideDisabled",
+					"when": "view == srInventory && !srInventory.hideDisabled",
+					"group": "navigation"
+				},
+				{
+					"command": "srSyntax.inventory.showDisabled",
+					"when": "view == srInventory && srInventory.hideDisabled",
+					"group": "navigation"
+				}
+			],
+			"view/item/context": [
+				{
+					"command": "srSyntax.inventory.copyAddress",
+					"when": "view == srInventory && viewItem == hasAddress",
+					"group": "inline"
+				}
+			],
+			"commandPalette": [
+				{ "command": "srSyntax.inventory.copyAddress", "when": "false" },
+				{ "command": "srSyntax.inventory.hideDisabled", "when": "false" },
+				{ "command": "srSyntax.inventory.showDisabled", "when": "false" }
+			],
 			"editor/title": [
 				{
 					"command": "srSyntax.toggleFormat",
@@ -96,6 +158,11 @@
 				{
 					"command": "srSyntax.gotoPath",
 					"when": "srSyntax.isBraceFormat && (resourceLangId == srlinux || resourceLangId == sros)",
+					"group": "navigation"
+				},
+				{
+					"command": "srSyntax.showInventory",
+					"when": "resourceLangId == sros",
 					"group": "navigation"
 				}
 			]
