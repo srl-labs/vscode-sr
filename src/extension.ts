@@ -234,7 +234,11 @@ function updateStatusBar() {
 	vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', doc.format === 'brace');
 
 	const isFallback = doc.loadedVersion && doc.loadedVersion !== doc.version;
-	if (isFallback) {
+	if (doc.format === 'classic') {
+		versionStatusBar.text = `$(tag) ${doc.nos.label} Classic`;
+		versionStatusBar.tooltip = `Classic CLI: outline, folding and highlighting only, no YANG validation`;
+		versionStatusBar.backgroundColor = undefined;
+	} else if (isFallback) {
 		versionStatusBar.text = `$(tag) ${doc.nos.label} ${doc.version} $(warning)`;
 		versionStatusBar.tooltip = `${doc.version} models not found, using ${doc.loadedVersion}`;
 		versionStatusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
