@@ -92,6 +92,7 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 	private roots: InventoryNode[] = [];
 	private uri?: vscode.Uri;
 	private hideDisabled = false;
+	private seq = 0;
 	private readonly changed = new vscode.EventEmitter<void>();
 	readonly onDidChangeTreeData = this.changed.event;
 
@@ -105,12 +106,12 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 		if (!doc) {
 			return; // focus moved off editors (e.g. into this view): keep the current tree
 		}
-		const client = this.clientFor(doc);
-		this.uri = doc.uri;
-		this.roots = [];
+		const seq = ++this.seq;
+		const client = doc.languageId === 'sros' ? this.clientFor(doc) : undefined; // the view is SR OS only
+		let roots: InventoryNode[] = [];
 		if (client) {
 			try {
-				this.roots = (await client.sendRequest('workspace/executeCommand', {
+				roots = (await client.sendRequest('workspace/executeCommand', {
 					command: 'srpls.inventory',
 					arguments: [doc.uri.toString(), doc.getText(), doc.languageId],
 				}) as InventoryNode[] | null) ?? [];
@@ -118,6 +119,11 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 				client.error('srpls.inventory failed', err, false); // to the srpls output channel
 			}
 		}
+		if (seq !== this.seq) {
+			return; // a newer refresh started meanwhile: its result wins
+		}
+		this.uri = doc.uri;
+		this.roots = roots;
 		this.changed.fire();
 	}
 

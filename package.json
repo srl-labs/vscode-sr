@@ -16,7 +16,7 @@
 		"Linters"
 	],
 	"engines": {
-		"vscode": "^1.100.0"
+		"vscode": "^1.106.0"
 	},
 	"activationEvents": [],
 	"main": "./out/extension",
