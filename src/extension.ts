@@ -10,6 +10,7 @@ import {
 } from './nos';
 import { sros } from './sros';
 import { srlinux } from './srlinux';
+import { InventoryProvider, copyAddress } from './inventory';
 import * as semver from 'semver';
 import * as utils from './utils';
 
@@ -60,6 +61,38 @@ export async function activate(context: vscode.ExtensionContext) {
 			}, 0);
 		})
 	);
+
+	// The SR Tree is wired up before the server download/start, so its view and button work
+	// meanwhile (and if that fails); it refreshes once the clients exist, at the end.
+	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
+	const inventoryView = vscode.window.createTreeView('srInventory', { treeDataProvider: inventory });
+	let inventoryTimer: NodeJS.Timeout | undefined;
+	const refreshInventory = () => {
+		if (inventoryView.visible) { // a hidden view catches up via onDidChangeVisibility
+			void inventory.refresh();
+		}
+	};
+	const refreshSoon = () => {
+		clearTimeout(inventoryTimer);
+		inventoryTimer = setTimeout(refreshInventory, 300);
+	};
+	context.subscriptions.push(
+		inventoryView,
+		inventory,
+		{ dispose: () => clearTimeout(inventoryTimer) },
+		vscode.commands.registerCommand('srSyntax.showInventory', () => vscode.commands.executeCommand('srInventory.focus')),
+		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
+		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
+		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
+		inventoryView.onDidChangeVisibility(refreshInventory),
+		vscode.window.onDidChangeActiveTextEditor(refreshInventory),
+		vscode.workspace.onDidChangeTextDocument((e) => {
+			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
+		}),
+	);
+	onDocumentParsed = (uri) => {
+		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
+	};
 
 	let cmd: string;
 	try {
@@ -157,10 +190,16 @@ export async function activate(context: vscode.ExtensionContext) {
 			await gotoPath();
 		}),
 	);
+
+	refreshInventory();
 }
+
+/** Set once the inventory view exists; called when the server has (re)parsed a document. */
+let onDocumentParsed = (_uri: string) => {};
 
 function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
 	client.onNotification('srpls/formatDetected', (params: { uri: string; format: string }) => {
+		onDocumentParsed(params.uri);
 		const doc = documents.get(params.uri);
 		if (doc) {
 			doc.format = params.format;
@@ -234,7 +273,11 @@ function updateStatusBar() {
 	vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', doc.format === 'brace');
 
 	const isFallback = doc.loadedVersion && doc.loadedVersion !== doc.version;
-	if (isFallback) {
+	if (doc.format === 'classic') {
+		versionStatusBar.text = `$(tag) ${doc.nos.label} Classic`;
+		versionStatusBar.tooltip = `Classic CLI: outline, folding and highlighting only, no YANG validation`;
+		versionStatusBar.backgroundColor = undefined;
+	} else if (isFallback) {
 		versionStatusBar.text = `$(tag) ${doc.nos.label} ${doc.version} $(warning)`;
 		versionStatusBar.tooltip = `${doc.version} models not found, using ${doc.loadedVersion}`;
 		versionStatusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
