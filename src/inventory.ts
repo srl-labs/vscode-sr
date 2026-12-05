@@ -127,6 +127,10 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 		this.changed.fire();
 	}
 
+	dispose(): void {
+		this.changed.dispose();
+	}
+
 	setHideDisabled(hide: boolean): void {
 		this.hideDisabled = hide;
 		void vscode.commands.executeCommand('setContext', 'srInventory.hideDisabled', hide);

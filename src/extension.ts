@@ -62,6 +62,38 @@ export async function activate(context: vscode.ExtensionContext) {
 		})
 	);
 
+	// The SR Tree is wired up before the server download/start, so its view and button work
+	// meanwhile (and if that fails); it refreshes once the clients exist, at the end.
+	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
+	const inventoryView = vscode.window.createTreeView('srInventory', { treeDataProvider: inventory });
+	let inventoryTimer: NodeJS.Timeout | undefined;
+	const refreshInventory = () => {
+		if (inventoryView.visible) { // a hidden view catches up via onDidChangeVisibility
+			void inventory.refresh();
+		}
+	};
+	const refreshSoon = () => {
+		clearTimeout(inventoryTimer);
+		inventoryTimer = setTimeout(refreshInventory, 300);
+	};
+	context.subscriptions.push(
+		inventoryView,
+		inventory,
+		{ dispose: () => clearTimeout(inventoryTimer) },
+		vscode.commands.registerCommand('srSyntax.showInventory', () => vscode.commands.executeCommand('srInventory.focus')),
+		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
+		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
+		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
+		inventoryView.onDidChangeVisibility(refreshInventory),
+		vscode.window.onDidChangeActiveTextEditor(refreshInventory),
+		vscode.workspace.onDidChangeTextDocument((e) => {
+			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
+		}),
+	);
+	onDocumentParsed = (uri) => {
+		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
+	};
+
 	let cmd: string;
 	try {
 		cmd = await getOrDownloadSrpls(context.extensionPath);
@@ -159,27 +191,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		}),
 	);
 
-	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
-	let inventoryTimer: NodeJS.Timeout | undefined;
-	const refreshSoon = () => {
-		clearTimeout(inventoryTimer);
-		inventoryTimer = setTimeout(() => void inventory.refresh(), 300);
-	};
-	context.subscriptions.push(
-		vscode.window.registerTreeDataProvider('srInventory', inventory),
-		vscode.commands.registerCommand('srSyntax.showInventory', () => vscode.commands.executeCommand('srInventory.focus')),
-		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
-		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
-		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
-		vscode.window.onDidChangeActiveTextEditor(() => void inventory.refresh()),
-		vscode.workspace.onDidChangeTextDocument((e) => {
-			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
-		}),
-	);
-	onDocumentParsed = (uri) => {
-		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
-	};
-	void inventory.refresh();
+	refreshInventory();
 }
 
 /** Set once the inventory view exists; called when the server has (re)parsed a document. */
