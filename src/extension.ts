@@ -259,6 +259,7 @@ function updateStatusBar() {
 		versionStatusBar.hide();
 		platformStatusBar.hide();
 		vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', false);
+		vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', false);
 		return;
 	}
 
@@ -267,10 +268,12 @@ function updateStatusBar() {
 		versionStatusBar.hide();
 		platformStatusBar.hide();
 		vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', false);
+		vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', false);
 		return;
 	}
 
 	vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', doc.format === 'brace');
+	vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', doc.format === 'classic'); // classic has no convert
 
 	const isFallback = doc.loadedVersion && doc.loadedVersion !== doc.version;
 	if (doc.format === 'classic') {
