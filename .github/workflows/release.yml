@@ -11,6 +11,7 @@ jobs:
     if: github.repository == 'srl-labs/vscode-sr'
     permissions:
       contents: write
+      id-token: write # Marketplace Trusted Publishing (OIDC), no VSCE_PAT
 
     steps:
       - name: Checkout repository
@@ -75,20 +76,13 @@ jobs:
 
       - name: Package extension
         run: >
-          npx vsce package
+          npx --yes @vscode/vsce@4 package
           -o "${{ steps.version.outputs.name }}-${{ steps.version.outputs.package }}.vsix"
           ${{ steps.version.outputs.prerelease == 'true' && '--pre-release' || '' }}
 
       - name: Check for publish tokens
         id: check-pat
         run: |
-          if [ -n "${{ secrets.VSCE_PAT }}" ]; then
-            echo "has_vsce_pat=true" >> $GITHUB_OUTPUT
-          else
-            echo "has_vsce_pat=false" >> $GITHUB_OUTPUT
-            echo "⚠️ VSCE_PAT secret not configured - skipping marketplace publish"
-          fi
-
           if [ -n "${{ secrets.OVSX_PAT }}" ]; then
             echo "has_ovsx_pat=true" >> $GITHUB_OUTPUT
           else
@@ -97,13 +91,9 @@ jobs:
           fi
 
       - name: Publish to VS Code Marketplace
-        if: steps.check-pat.outputs.has_vsce_pat == 'true'
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: >
-          npx vsce publish
+          npx --yes @vscode/vsce@4 publish --oidc
           --packagePath "${{ steps.version.outputs.name }}-${{ steps.version.outputs.package }}.vsix"
-          -p "$VSCE_PAT"
           ${{ steps.version.outputs.prerelease == 'true' && '--pre-release' || '' }}
 
       - name: Publish to Open VSX Registry
