@@ -152,7 +152,7 @@
 			"editor/title": [
 				{
 					"command": "srSyntax.toggleFormat",
-					"when": "resourceLangId == srlinux || resourceLangId == sros",
+					"when": "!srSyntax.isClassic && (resourceLangId == srlinux || resourceLangId == sros)",
 					"group": "navigation"
 				},
 				{
