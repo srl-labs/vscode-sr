@@ -11,6 +11,7 @@ import {
 import { sros } from './sros';
 import { srlinux } from './srlinux';
 import { InventoryProvider, copyAddress } from './inventory';
+import { CanvasPanel } from './canvas/panel';
 import * as semver from 'semver';
 import * as utils from './utils';
 
@@ -90,8 +91,25 @@ export async function activate(context: vscode.ExtensionContext) {
 			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
 		}),
 	);
+	// SR Canvas is wired up early for the same reason: it shows why it is empty until the server runs.
+	const canvas = new CanvasPanel(context.extensionUri, getClientForDocument, (uri) => documents.get(uri));
+	context.subscriptions.push(
+		canvas,
+		vscode.commands.registerCommand('srSyntax.showCanvas', () => {
+			const doc = vscode.window.activeTextEditor?.document;
+			if (doc && doc.languageId in nosMap) {
+				canvas.show(doc);
+			} else {
+				void vscode.window.showInformationMessage('Open an SR Linux or SR OS config to show it on the SR Canvas.');
+			}
+		}),
+		vscode.window.onDidChangeActiveTextEditor((editor) => canvas.follow(editor)),
+		vscode.window.onDidChangeTextEditorSelection((event) => canvas.cursor(event)),
+	);
+
 	onDocumentParsed = (uri) => {
 		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
+		canvas.changed(uri);
 	};
 
 	let cmd: string;
@@ -172,6 +190,7 @@ export async function activate(context: vscode.ExtensionContext) {
 			await Promise.all(Array.from(clients.values(), (client) => client.restart()));
 			vscode.window.setStatusBarMessage('LSP servers restarted', 2000);
 			updateStatusBar();
+			void canvas.refresh();
 		}),
 		vscode.commands.registerCommand('srSyntax.toggleFormat', async () => {
 			const editor = vscode.window.activeTextEditor;
@@ -192,9 +211,10 @@ export async function activate(context: vscode.ExtensionContext) {
 	);
 
 	refreshInventory();
+	void canvas.refresh();
 }
 
-/** Set once the inventory view exists; called when the server has (re)parsed a document. */
+/** Set once the views exist; called when the server has (re)parsed a document or loaded its model. */
 let onDocumentParsed = (_uri: string) => {};
 
 function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
@@ -222,6 +242,7 @@ function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
 			loadedVersion: params.loadedVersion,
 		});
 		updateStatusBar();
+		onDocumentParsed(params.uri); // with its model loaded, the server knows more about the document
 	});
 
 	client.onNotification('srpls/modelsNotFound', async (params: ModelsNotFoundParams) => {

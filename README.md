@@ -15,6 +15,21 @@ A VS Code language server extension for Nokia SR OS and SR Linux configuration f
 - Flatten/unflatten conifg on-demand for SR Linux
 - Automatic configuration keyword suggestions based on the YANG model.
 
+### SR Canvas
+
+Read a config by what it does instead of line by line. **Show SR Canvas** (the circuit-board button in the editor title, or the command palette) opens a panel beside the editor, for SR Linux and SR OS, in MD-CLI, flat and classic format.
+
+Every tab reads left to right, from what uses something to what it uses:
+
+- **Topology**: ports → services and routing instances → BGP peers, SDPs and VXLAN tunnels. A MAC-VRF or VPLS reached through an IRB sits inside the routed instance it belongs to.
+- **Routing**: the interfaces of each routing instance → its protocols → the policies those use. Select an interface to see every protocol it runs.
+- **Policies**, **Filters** / **ACLs**, **QoS**: where each one is applied → the policy and its entries → the prefix lists, communities and match lists it is built from.
+- **System**: everything else in the config, in full.
+
+Groups and rows expand and collapse, and a large config opens as an overview. Selecting a row traces it through the tab, shows its lines in the editor and lists all its settings, what it uses and what uses it in the details panel. Moving the cursor in the editor selects the matching row. Anything the config refers to but does not define, or defines but never uses, is flagged.
+
+SR Canvas needs a version of `srpls` with the `srpls.blocks` command.
+
 ### SR Linux frontpanel view
 
 See the location of the physical port on the box by higlighting the port in the config file.
