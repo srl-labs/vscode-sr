@@ -91,6 +91,11 @@
 				"icon": "$(list-tree)"
 			},
 			{
+				"command": "srSyntax.showCanvas",
+				"title": "Show SR Canvas",
+				"icon": "$(circuit-board)"
+			},
+			{
 				"command": "srSyntax.inventory.hideDisabled",
 				"title": "Hide Admin-Disabled",
 				"icon": "$(eye)"
@@ -145,9 +150,18 @@
 				}
 			],
 			"commandPalette": [
-				{ "command": "srSyntax.inventory.copyAddress", "when": "false" },
-				{ "command": "srSyntax.inventory.hideDisabled", "when": "false" },
-				{ "command": "srSyntax.inventory.showDisabled", "when": "false" }
+				{
+					"command": "srSyntax.inventory.copyAddress",
+					"when": "false"
+				},
+				{
+					"command": "srSyntax.inventory.hideDisabled",
+					"when": "false"
+				},
+				{
+					"command": "srSyntax.inventory.showDisabled",
+					"when": "false"
+				}
 			],
 			"editor/title": [
 				{
@@ -163,6 +177,11 @@
 				{
 					"command": "srSyntax.showInventory",
 					"when": "resourceLangId == sros",
+					"group": "navigation"
+				},
+				{
+					"command": "srSyntax.showCanvas",
+					"when": "resourceLangId == srlinux || resourceLangId == sros",
 					"group": "navigation"
 				}
 			]
@@ -190,9 +209,10 @@
 	},
 	"scripts": {
 		"vscode:prepublish": "npm run compile",
-		"compile": "tsc -b",
+		"compile": "tsc -b && tsc -p webview && node esbuild.mjs",
 		"clean": "rm -rf out",
 		"watch": "tsc -b -w",
+		"watch:webview": "node esbuild.mjs --watch",
 		"lint": "npm run lint:oxlint",
 		"lint:oxlint": "oxlint .",
 		"package": "npx --yes @vscode/vsce package"
@@ -208,11 +228,16 @@
 		"@stylistic/eslint-plugin": "^2.9.0",
 		"@types/mocha": "^10.0.6",
 		"@types/node": "^22",
+		"@types/react": "19.3.3",
+		"@types/react-dom": "19.3.0",
 		"@types/semver": "^7.7.1",
 		"@types/vscode": "^1.100.0",
 		"@vscode/test-electron": "^2.3.9",
+		"esbuild": "0.28.2",
 		"eslint": "^9.13.0",
 		"oxlint": "^1.55.0",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
 		"typescript": "^5.9.2",
 		"typescript-eslint": "^8.39.0"
 	}
