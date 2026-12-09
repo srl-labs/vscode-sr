@@ -42,8 +42,8 @@ function iconFor(node: InventoryNode): string | undefined {
 	if (node.kind === 'port') {
 		return node.attrs?.breakout ? 'breakout' : 'port';
 	}
-	if (node.kind === 'interface' && node.attrs?.id === 'system') {
-		return 'sysif';
+	if (node.kind === 'interface') {
+		return node.attrs?.id === 'system' ? 'sysif' : 'router';
 	}
 	if (node.kind === 'router') {
 		return ({ base: 'cog', management: 'mgmt' } as Record<string, string>)[node.attrs?.id?.toLowerCase() ?? ''];
