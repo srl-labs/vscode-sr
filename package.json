@@ -34,7 +34,11 @@
 				"extensions": [
 					".sros.cfg"
 				],
-				"configuration": "./sros/langConfig.json"
+				"configuration": "./sros/langConfig.json",
+				"icon": {
+					"light": "assets/icons/file-sros.svg",
+					"dark": "assets/icons/file-sros.svg"
+				}
 			},
 			{
 				"id": "srlinux",
@@ -45,7 +49,11 @@
 				"extensions": [
 					".srl.cfg"
 				],
-				"configuration": "./srlinux/langConfig.json"
+				"configuration": "./srlinux/langConfig.json",
+				"icon": {
+					"light": "assets/icons/file-srlinux.svg",
+					"dark": "assets/icons/file-srlinux.svg"
+				}
 			}
 		],
 		"grammars": [

@@ -142,6 +142,7 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 			node.label,
 			request('srpls.statePaths', doc.getText(), node.line) as Thenable<StatePath[]>,
 			(path) => request('srpls.stateLeaf', path),
+			vscode.Uri.joinPath(this.extensionUri, 'assets', 'icons', 'file-sros.svg'),
 		);
 	}
 

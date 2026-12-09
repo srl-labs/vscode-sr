@@ -12,12 +12,18 @@ export interface StatePath {
  * Clicking a type shows what it accepts, from describe (srpls.stateLeaf).
  * The panel opens at once and shows a spinner until load (parsing the state YANG) is done.
  */
-export function showStatePaths(title: string, load: Thenable<StatePath[]>, describe: (path: string) => Thenable<unknown>): void {
+export function showStatePaths(
+	title: string,
+	load: Thenable<StatePath[]>,
+	describe: (path: string) => Thenable<unknown>,
+	icon: vscode.Uri,
+): void {
 	const panel = vscode.window.createWebviewPanel('srStatePaths', `State: ${title}`, vscode.ViewColumn.Active, {
 		enableScripts: true,
 		enableFindWidget: true,
 		retainContextWhenHidden: true, // else switching tabs reloads the page and the paths are gone
 	});
+	panel.iconPath = icon;
 	panel.webview.onDidReceiveMessage(async (msg: { copy?: string; describe?: string; tip?: boolean }) => {
 		if (msg.copy) {
 			await vscode.env.clipboard.writeText(msg.copy);
