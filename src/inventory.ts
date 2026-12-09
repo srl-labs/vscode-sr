@@ -31,7 +31,7 @@ function pretty(key: string, value: string): string {
 const ICONS: Record<string, string> = {
 	lag: 'lag', card: 'card', xiom: 'xiom', mda: 'mda',
 	'folder-l3': 'l3', 'folder-l2': 'l2', 'folder-sdp': 'sdp',
-	'spoke-sdp': 'spoke', 'mesh-sdp': 'mesh', 'folder-sap': 'sap', 'folder-routers': 'router',
+	'spoke-sdp': 'spoke', 'mesh-sdp': 'mesh', 'folder-sap': 'sap',
 };
 
 /** A SAP takes the icon of what it sits on (lag-1:100 → LAG, 1/1/c1/1:10 → port); connectors with a breakout get their own. */
