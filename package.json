@@ -4,6 +4,11 @@
 	"publisher": "srl-labs",
 	"description": "VS Code language server extension for Nokia SR Linux and SR OS",
 	"author": "SRL Labs",
+	"contributors": [
+		{
+			"name": "Kaelem Chandra"
+		}
+	],
 	"license": "GPL-2.0-only",
 	"version": "0.1.0",
 	"repository": {
