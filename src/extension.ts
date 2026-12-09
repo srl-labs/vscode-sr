@@ -588,7 +588,7 @@ async function convertClassic(doc: vscode.TextDocument) {
 		return;
 	}
 
-	let result: { content: string; unconverted: number; flat: boolean };
+	let result: { content: string; unconverted: number; flat: boolean } | null;
 	try {
 		result = await client.sendRequest('workspace/executeCommand', {
 			command: 'srpls.classicToMd',
@@ -600,6 +600,10 @@ async function convertClassic(doc: vscode.TextDocument) {
 		return;
 	}
 
+	if (typeof result?.content !== 'string') { // an older srpls without the command answers null
+		vscode.window.showWarningMessage('Conversion failed: the language server returned no result');
+		return;
+	}
 	const md = await vscode.workspace.openTextDocument({ language: doc.languageId, content: result.content });
 	await vscode.window.showTextDocument(md, vscode.ViewColumn.Beside);
 

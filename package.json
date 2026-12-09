@@ -235,9 +235,9 @@
 	},
 	"scripts": {
 		"vscode:prepublish": "npm run compile",
-		"compile": "tsc -b",
+		"compile": "tsc -b . src/webview",
 		"clean": "rm -rf out",
-		"watch": "tsc -b -w",
+		"watch": "tsc -b -w . src/webview",
 		"lint": "npm run lint:oxlint",
 		"lint:oxlint": "oxlint .",
 		"package": "npx --yes @vscode/vsce package"
