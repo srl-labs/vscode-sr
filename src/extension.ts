@@ -10,7 +10,7 @@ import {
 } from './nos';
 import { sros } from './sros';
 import { srlinux } from './srlinux';
-import { InventoryProvider, copyAddress } from './inventory';
+import { InventoryNode, InventoryProvider, copyAddress } from './inventory';
 import * as semver from 'semver';
 import * as utils from './utils';
 
@@ -91,6 +91,13 @@ export async function activate(context: vscode.ExtensionContext) {
 	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
 	const inventoryView = vscode.window.createTreeView('srInventory', { treeDataProvider: inventory });
 	let inventoryTimer: NodeJS.Timeout | undefined;
+	// The view shows while the last text editor was SR OS: a webview tab (the state view) keeps it.
+	const trackSros = (editor?: vscode.TextEditor) => {
+		if (editor) {
+			void vscode.commands.executeCommand('setContext', 'srInventory.sros', editor.document.languageId === 'sros');
+		}
+	};
+	trackSros(vscode.window.activeTextEditor);
 	const refreshInventory = () => {
 		if (inventoryView.visible) { // a hidden view catches up via onDidChangeVisibility
 			void inventory.refresh();
@@ -108,8 +115,10 @@ export async function activate(context: vscode.ExtensionContext) {
 		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
 		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
 		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
+		vscode.commands.registerCommand('srSyntax.inventory.statePaths', (node: InventoryNode) => inventory.statePaths(node)),
 		inventoryView.onDidChangeVisibility(refreshInventory),
 		vscode.window.onDidChangeActiveTextEditor(refreshInventory),
+		vscode.window.onDidChangeActiveTextEditor(trackSros),
 		vscode.workspace.onDidChangeTextDocument((e) => {
 			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
 		}),
@@ -293,10 +302,9 @@ function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
 function updateStatusBar() {
 	const editor = vscode.window.activeTextEditor;
 	if (!editor) {
+		// A webview or other non-text tab: the format keys stay with the last editor, which the SR Tree still shows.
 		versionStatusBar.hide();
 		platformStatusBar.hide();
-		vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', false);
-		vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', false);
 		return;
 	}
 

@@ -118,6 +118,11 @@
 				"command": "srSyntax.inventory.copyAddress",
 				"title": "Copy IP Address",
 				"icon": "$(copy)"
+			},
+			{
+				"command": "srSyntax.inventory.statePaths",
+				"title": "Show State Paths",
+				"icon": "$(pulse)"
 			}
 		],
 		"viewsContainers": {
@@ -134,7 +139,7 @@
 				{
 					"id": "srInventory",
 					"name": "SR Tree",
-					"when": "resourceLangId == sros"
+					"when": "srInventory.sros"
 				}
 			]
 		},
@@ -154,7 +159,12 @@
 			"view/item/context": [
 				{
 					"command": "srSyntax.inventory.copyAddress",
-					"when": "view == srInventory && viewItem == hasAddress",
+					"when": "view == srInventory && viewItem =~ /hasAddress/",
+					"group": "inline"
+				},
+				{
+					"command": "srSyntax.inventory.statePaths",
+					"when": "view == srInventory && viewItem =~ /object/ && !srSyntax.isClassic",
 					"group": "inline"
 				}
 			],
@@ -162,6 +172,7 @@
 				{ "command": "srSyntax.classicToMd", "when": "srSyntax.isClassic && editorLangId == sros" },
 				{ "command": "srSyntax.toggleFormat", "when": "!srSyntax.isClassic" },
 				{ "command": "srSyntax.inventory.copyAddress", "when": "false" },
+				{ "command": "srSyntax.inventory.statePaths", "when": "false" },
 				{ "command": "srSyntax.inventory.hideDisabled", "when": "false" },
 				{ "command": "srSyntax.inventory.showDisabled", "when": "false" }
 			],

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
+import { StatePath, showStatePaths } from './statePaths';
 
 export interface InventoryNode {
 	label: string;
@@ -32,6 +33,7 @@ const ICONS: Record<string, string> = {
 	lag: 'lag', card: 'card', xiom: 'xiom', mda: 'mda',
 	'folder-l3': 'l3', 'folder-l2': 'l2', 'folder-sdp': 'sdp',
 	'spoke-sdp': 'spoke', 'mesh-sdp': 'mesh', 'folder-sap': 'sap',
+	'subscriber-interface': 'subif', 'group-interface': 'grpif',
 };
 
 /** A SAP takes the icon of what it sits on (lag-1:100 → LAG, 1/1/c1/1:10 → port); connectors with a breakout get their own. */
@@ -127,6 +129,22 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 		this.changed.fire();
 	}
 
+	/** Opens every state leaf of the node's config object, e.g. /state/port[port-id=1/1/c1/1]/oper-state. */
+	statePaths(node: InventoryNode): void {
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === this.uri?.toString());
+		const client = doc && this.clientFor(doc);
+		if (!client) {
+			return;
+		}
+		const request = (command: string, ...args: unknown[]) =>
+			client.sendRequest('workspace/executeCommand', { command, arguments: [doc.uri.toString(), ...args] });
+		showStatePaths(
+			node.label,
+			request('srpls.statePaths', doc.getText(), node.line) as Thenable<StatePath[]>,
+			(path) => request('srpls.stateLeaf', path),
+		);
+	}
+
 	dispose(): void {
 		this.changed.dispose();
 	}
@@ -158,9 +176,8 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 				? new vscode.ThemeIcon('check', new vscode.ThemeColor('charts.green'))
 				: new vscode.ThemeIcon('close', new vscode.ThemeColor('charts.red'));
 		}
-		if (node.attrs?.address) {
-			item.contextValue = 'hasAddress'; // shows the inline copy-address button
-		}
+		// Inline buttons: state paths for anything in the config, copy for addresses.
+		item.contextValue = [node.line >= 0 && 'object', node.attrs?.address && 'hasAddress'].filter(Boolean).join(' ');
 		if (node.attrs) { // folders and groups have no config behind them
 			item.tooltip = tooltip(node);
 		}
