@@ -73,6 +73,14 @@
 				"icon": "$(arrow-swap)"
 			},
 			{
+				"command": "srSyntax.classicToMd",
+				"title": "SR Syntax: Convert Classic CLI to MD-CLI",
+				"icon": {
+					"light": "assets/icons/md-light.svg",
+					"dark": "assets/icons/md-dark.svg"
+				}
+			},
+			{
 				"command": "srSyntax.selectVersion",
 				"title": "SR Syntax: Select Model Version"
 			},
@@ -145,6 +153,8 @@
 				}
 			],
 			"commandPalette": [
+				{ "command": "srSyntax.classicToMd", "when": "srSyntax.isClassic && editorLangId == sros" },
+				{ "command": "srSyntax.toggleFormat", "when": "!srSyntax.isClassic" },
 				{ "command": "srSyntax.inventory.copyAddress", "when": "false" },
 				{ "command": "srSyntax.inventory.hideDisabled", "when": "false" },
 				{ "command": "srSyntax.inventory.showDisabled", "when": "false" }
@@ -153,6 +163,11 @@
 				{
 					"command": "srSyntax.toggleFormat",
 					"when": "!srSyntax.isClassic && (resourceLangId == srlinux || resourceLangId == sros)",
+					"group": "navigation"
+				},
+				{
+					"command": "srSyntax.classicToMd",
+					"when": "srSyntax.isClassic && resourceLangId == sros",
 					"group": "navigation"
 				},
 				{

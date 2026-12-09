@@ -114,7 +114,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		};
 
 		const clientOptions: lsp.LanguageClientOptions = {
-			documentSelector: [{ scheme: 'file', language: id }],
+			documentSelector: [{ scheme: 'file', language: id }, { scheme: 'untitled', language: id }],
 			synchronize: {
 				fileEvents: vscode.workspace.createFileSystemWatcher(`**/*${nos.cfgSuffix}`)
 			},
@@ -179,6 +179,13 @@ export async function activate(context: vscode.ExtensionContext) {
 				return;
 			}
 			await convertDocument(editor);
+		}),
+		vscode.commands.registerCommand('srSyntax.classicToMd', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor) {
+				return;
+			}
+			await convertClassic(editor.document);
 		}),
 		vscode.commands.registerCommand('srSyntax.selectVersion', async () => {
 			await selectVersionForActiveDocument();
@@ -273,7 +280,7 @@ function updateStatusBar() {
 	}
 
 	vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', doc.format === 'brace');
-	vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', doc.format === 'classic'); // classic has no convert
+	vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', doc.format === 'classic');
 
 	const isFallback = doc.loadedVersion && doc.loadedVersion !== doc.version;
 	if (doc.format === 'classic') {
@@ -533,6 +540,36 @@ async function convertDocument(editor: vscode.TextEditor) {
 	const pos = new vscode.Position(targetLine, 0);
 	editor.selection = new vscode.Selection(pos, pos);
 	editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+}
+
+/** Convert SR OS classic CLI to MD-CLI in a new editor: it's not reversible, so the classic file is left alone. */
+async function convertClassic(doc: vscode.TextDocument) {
+	const client = clients.get('sros');
+	if (!client || doc.languageId !== 'sros') {
+		vscode.window.showWarningMessage('Only SR OS classic CLI can be converted to MD-CLI');
+		return;
+	}
+
+	let result: { content: string; unconverted: number; flat: boolean };
+	try {
+		result = await client.sendRequest('workspace/executeCommand', {
+			command: 'srpls.classicToMd',
+			arguments: [doc.getText()],
+		});
+	} catch (e: unknown) {
+		const msg = e instanceof Error ? e.message : String(e);
+		vscode.window.showWarningMessage(`Conversion failed: ${msg}`);
+		return;
+	}
+
+	const md = await vscode.workspace.openTextDocument({ language: doc.languageId, content: result.content });
+	await vscode.window.showTextDocument(md, vscode.ViewColumn.Beside);
+
+	const note = result.unconverted
+		? `: ${result.unconverted} statement(s) could not be converted and are listed at the top.`
+		: '.';
+	const flat = result.flat ? ' It is flat as there were no YANG models to bracket it with.' : '';
+	vscode.window.showWarningMessage(`Converted to MD-CLI. Review it before use${note}${flat}`);
 }
 
 async function gotoPath() {
