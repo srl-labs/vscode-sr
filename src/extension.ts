@@ -30,6 +30,30 @@ const nosMap: Record<NOSId, NOS> = {
 const clients = new Map<NOSId, lsp.LanguageClient>();
 const documents = new Map<string, TrackedDocument>();
 
+/** Only an SR OS config has these: the saved-config banner, `configure` (MD-CLI or classic), classic `exit all`. */
+const SROS_HINT = /^(# TiMOS-|\/?configure(\s*\{|\s*$| [a-z])|exit all\s*$)/m;
+
+/** A .cfg file opens as "Properties": switch it to SR OS when its first lines look like an SR OS config. */
+function detectSros(doc: vscode.TextDocument): void {
+	if (doc.languageId === 'properties' && doc.fileName.endsWith('.cfg') && SROS_HINT.test(doc.getText(new vscode.Range(0, 0, 100, 0)))) {
+		void vscode.languages.setTextDocumentLanguage(doc, 'sros');
+	}
+}
+
+async function setLanguage(): Promise<void> {
+	const doc = vscode.window.activeTextEditor?.document;
+	if (!doc) {
+		return;
+	}
+	const pick = await vscode.window.showQuickPick(
+		(Object.entries(nosMap) as [NOSId, NOS][]).map(([id, nos]) => ({ label: nos.label, id })),
+		{ placeHolder: 'Language for this file' },
+	);
+	if (pick) {
+		await vscode.languages.setTextDocumentLanguage(doc, pick.id);
+	}
+}
+
 export async function activate(context: vscode.ExtensionContext) {
 	versionStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 501);
 	versionStatusBar.command = 'srSyntax.selectVersion';
@@ -90,6 +114,12 @@ export async function activate(context: vscode.ExtensionContext) {
 			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
 		}),
 	);
+	vscode.workspace.textDocuments.forEach(detectSros);
+	context.subscriptions.push(
+		vscode.workspace.onDidOpenTextDocument(detectSros),
+		vscode.commands.registerCommand('srSyntax.setLanguage', setLanguage),
+	);
+
 	onDocumentParsed = (uri) => {
 		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
 	};

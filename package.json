@@ -18,7 +18,9 @@
 	"engines": {
 		"vscode": "^1.106.0"
 	},
-	"activationEvents": [],
+	"activationEvents": [
+		"onLanguage:properties"
+	],
 	"main": "./out/extension",
 	"icon": "assets/logo.png",
 	"contributes": {
@@ -62,6 +64,10 @@
 			{
 				"command": "srSyntax.newConfig",
 				"title": "SR Syntax: New SR Config"
+			},
+			{
+				"command": "srSyntax.setLanguage",
+				"title": "SR Syntax: Set Language of Current File"
 			},
 			{
 				"command": "srSyntax.restartServer",
