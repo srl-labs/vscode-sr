@@ -4,6 +4,11 @@
 	"publisher": "srl-labs",
 	"description": "VS Code language server extension for Nokia SR Linux and SR OS",
 	"author": "SRL Labs",
+	"contributors": [
+		{
+			"name": "Kaelem Chandra"
+		}
+	],
 	"license": "GPL-2.0-only",
 	"version": "0.1.0",
 	"repository": {
@@ -18,7 +23,9 @@
 	"engines": {
 		"vscode": "^1.106.0"
 	},
-	"activationEvents": [],
+	"activationEvents": [
+		"onLanguage:properties"
+	],
 	"main": "./out/extension",
 	"icon": "assets/logo.png",
 	"contributes": {
@@ -32,7 +39,11 @@
 				"extensions": [
 					".sros.cfg"
 				],
-				"configuration": "./sros/langConfig.json"
+				"configuration": "./sros/langConfig.json",
+				"icon": {
+					"light": "assets/icons/file-sros.svg",
+					"dark": "assets/icons/file-sros.svg"
+				}
 			},
 			{
 				"id": "srlinux",
@@ -43,7 +54,11 @@
 				"extensions": [
 					".srl.cfg"
 				],
-				"configuration": "./srlinux/langConfig.json"
+				"configuration": "./srlinux/langConfig.json",
+				"icon": {
+					"light": "assets/icons/file-srlinux.svg",
+					"dark": "assets/icons/file-srlinux.svg"
+				}
 			}
 		],
 		"grammars": [
@@ -64,6 +79,10 @@
 				"title": "SR Syntax: New SR Config"
 			},
 			{
+				"command": "srSyntax.setLanguage",
+				"title": "SR Syntax: Set Language of Current File"
+			},
+			{
 				"command": "srSyntax.restartServer",
 				"title": "SR Syntax: Restart Language Server"
 			},
@@ -71,6 +90,14 @@
 				"command": "srSyntax.toggleFormat",
 				"title": "Toggle Flat/Brace",
 				"icon": "$(arrow-swap)"
+			},
+			{
+				"command": "srSyntax.classicToMd",
+				"title": "SR Syntax: Convert Classic CLI to MD-CLI",
+				"icon": {
+					"light": "assets/icons/md-light.svg",
+					"dark": "assets/icons/md-dark.svg"
+				}
 			},
 			{
 				"command": "srSyntax.selectVersion",
@@ -104,6 +131,11 @@
 				"command": "srSyntax.inventory.copyAddress",
 				"title": "Copy IP Address",
 				"icon": "$(copy)"
+			},
+			{
+				"command": "srSyntax.inventory.statePaths",
+				"title": "Show State Paths",
+				"icon": "$(pulse)"
 			}
 		],
 		"viewsContainers": {
@@ -120,7 +152,7 @@
 				{
 					"id": "srInventory",
 					"name": "SR Tree",
-					"when": "resourceLangId == sros"
+					"when": "srInventory.sros"
 				}
 			]
 		},
@@ -140,12 +172,20 @@
 			"view/item/context": [
 				{
 					"command": "srSyntax.inventory.copyAddress",
-					"when": "view == srInventory && viewItem == hasAddress",
+					"when": "view == srInventory && viewItem =~ /hasAddress/",
+					"group": "inline"
+				},
+				{
+					"command": "srSyntax.inventory.statePaths",
+					"when": "view == srInventory && viewItem =~ /object/ && !srSyntax.isClassic",
 					"group": "inline"
 				}
 			],
 			"commandPalette": [
+				{ "command": "srSyntax.classicToMd", "when": "srSyntax.isClassic && editorLangId == sros" },
+				{ "command": "srSyntax.toggleFormat", "when": "!srSyntax.isClassic" },
 				{ "command": "srSyntax.inventory.copyAddress", "when": "false" },
+				{ "command": "srSyntax.inventory.statePaths", "when": "false" },
 				{ "command": "srSyntax.inventory.hideDisabled", "when": "false" },
 				{ "command": "srSyntax.inventory.showDisabled", "when": "false" }
 			],
@@ -153,6 +193,11 @@
 				{
 					"command": "srSyntax.toggleFormat",
 					"when": "!srSyntax.isClassic && (resourceLangId == srlinux || resourceLangId == sros)",
+					"group": "navigation"
+				},
+				{
+					"command": "srSyntax.classicToMd",
+					"when": "srSyntax.isClassic && resourceLangId == sros",
 					"group": "navigation"
 				},
 				{
@@ -190,9 +235,9 @@
 	},
 	"scripts": {
 		"vscode:prepublish": "npm run compile",
-		"compile": "tsc -b",
+		"compile": "tsc -b . src/webview",
 		"clean": "rm -rf out",
-		"watch": "tsc -b -w",
+		"watch": "tsc -b -w . src/webview",
 		"lint": "npm run lint:oxlint",
 		"lint:oxlint": "oxlint .",
 		"package": "npx --yes @vscode/vsce package"

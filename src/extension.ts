@@ -10,7 +10,7 @@ import {
 } from './nos';
 import { sros } from './sros';
 import { srlinux } from './srlinux';
-import { InventoryProvider, copyAddress } from './inventory';
+import { InventoryNode, InventoryProvider, copyAddress } from './inventory';
 import * as semver from 'semver';
 import * as utils from './utils';
 
@@ -29,6 +29,30 @@ const nosMap: Record<NOSId, NOS> = {
 
 const clients = new Map<NOSId, lsp.LanguageClient>();
 const documents = new Map<string, TrackedDocument>();
+
+/** Only an SR OS config has these: the saved-config banner, `configure` (MD-CLI or classic), classic `exit all`. */
+const SROS_HINT = /^(# TiMOS-|\/?configure(\s*\{|\s*$| [a-z])|exit all\s*$)/m;
+
+/** A .cfg file opens as "Properties": switch it to SR OS when its first lines look like an SR OS config. */
+function detectSros(doc: vscode.TextDocument): void {
+	if (doc.languageId === 'properties' && doc.fileName.endsWith('.cfg') && SROS_HINT.test(doc.getText(new vscode.Range(0, 0, 100, 0)))) {
+		void vscode.languages.setTextDocumentLanguage(doc, 'sros');
+	}
+}
+
+async function setLanguage(): Promise<void> {
+	const doc = vscode.window.activeTextEditor?.document;
+	if (!doc) {
+		return;
+	}
+	const pick = await vscode.window.showQuickPick(
+		(Object.entries(nosMap) as [NOSId, NOS][]).map(([id, nos]) => ({ label: nos.label, id })),
+		{ placeHolder: 'Language for this file' },
+	);
+	if (pick) {
+		await vscode.languages.setTextDocumentLanguage(doc, pick.id);
+	}
+}
 
 export async function activate(context: vscode.ExtensionContext) {
 	versionStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 501);
@@ -67,6 +91,13 @@ export async function activate(context: vscode.ExtensionContext) {
 	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
 	const inventoryView = vscode.window.createTreeView('srInventory', { treeDataProvider: inventory });
 	let inventoryTimer: NodeJS.Timeout | undefined;
+	// The view shows while the last text editor was SR OS: a webview tab (the state view) keeps it.
+	const trackSros = (editor?: vscode.TextEditor) => {
+		if (editor) {
+			void vscode.commands.executeCommand('setContext', 'srInventory.sros', editor.document.languageId === 'sros');
+		}
+	};
+	trackSros(vscode.window.activeTextEditor);
 	const refreshInventory = () => {
 		if (inventoryView.visible) { // a hidden view catches up via onDidChangeVisibility
 			void inventory.refresh();
@@ -84,12 +115,20 @@ export async function activate(context: vscode.ExtensionContext) {
 		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
 		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
 		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
+		vscode.commands.registerCommand('srSyntax.inventory.statePaths', (node: InventoryNode) => inventory.statePaths(node)),
 		inventoryView.onDidChangeVisibility(refreshInventory),
 		vscode.window.onDidChangeActiveTextEditor(refreshInventory),
+		vscode.window.onDidChangeActiveTextEditor(trackSros),
 		vscode.workspace.onDidChangeTextDocument((e) => {
 			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
 		}),
 	);
+	vscode.workspace.textDocuments.forEach(detectSros);
+	context.subscriptions.push(
+		vscode.workspace.onDidOpenTextDocument(detectSros),
+		vscode.commands.registerCommand('srSyntax.setLanguage', setLanguage),
+	);
+
 	onDocumentParsed = (uri) => {
 		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
 	};
@@ -114,7 +153,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		};
 
 		const clientOptions: lsp.LanguageClientOptions = {
-			documentSelector: [{ scheme: 'file', language: id }],
+			documentSelector: [{ scheme: 'file', language: id }, { scheme: 'untitled', language: id }],
 			synchronize: {
 				fileEvents: vscode.workspace.createFileSystemWatcher(`**/*${nos.cfgSuffix}`)
 			},
@@ -179,6 +218,13 @@ export async function activate(context: vscode.ExtensionContext) {
 				return;
 			}
 			await convertDocument(editor);
+		}),
+		vscode.commands.registerCommand('srSyntax.classicToMd', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor) {
+				return;
+			}
+			await convertClassic(editor.document);
 		}),
 		vscode.commands.registerCommand('srSyntax.selectVersion', async () => {
 			await selectVersionForActiveDocument();
@@ -256,10 +302,9 @@ function registerNotifications(client: lsp.LanguageClient, nos: NOS) {
 function updateStatusBar() {
 	const editor = vscode.window.activeTextEditor;
 	if (!editor) {
+		// A webview or other non-text tab: the format keys stay with the last editor, which the SR Tree still shows.
 		versionStatusBar.hide();
 		platformStatusBar.hide();
-		vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', false);
-		vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', false);
 		return;
 	}
 
@@ -273,7 +318,7 @@ function updateStatusBar() {
 	}
 
 	vscode.commands.executeCommand('setContext', 'srSyntax.isBraceFormat', doc.format === 'brace');
-	vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', doc.format === 'classic'); // classic has no convert
+	vscode.commands.executeCommand('setContext', 'srSyntax.isClassic', doc.format === 'classic');
 
 	const isFallback = doc.loadedVersion && doc.loadedVersion !== doc.version;
 	if (doc.format === 'classic') {
@@ -533,6 +578,40 @@ async function convertDocument(editor: vscode.TextEditor) {
 	const pos = new vscode.Position(targetLine, 0);
 	editor.selection = new vscode.Selection(pos, pos);
 	editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+}
+
+/** Convert SR OS classic CLI to MD-CLI in a new editor: it's not reversible, so the classic file is left alone. */
+async function convertClassic(doc: vscode.TextDocument) {
+	const client = clients.get('sros');
+	if (!client || doc.languageId !== 'sros') {
+		vscode.window.showWarningMessage('Only SR OS classic CLI can be converted to MD-CLI');
+		return;
+	}
+
+	let result: { content: string; unconverted: number; flat: boolean } | null;
+	try {
+		result = await client.sendRequest('workspace/executeCommand', {
+			command: 'srpls.classicToMd',
+			arguments: [doc.getText()],
+		});
+	} catch (e: unknown) {
+		const msg = e instanceof Error ? e.message : String(e);
+		vscode.window.showWarningMessage(`Conversion failed: ${msg}`);
+		return;
+	}
+
+	if (typeof result?.content !== 'string') { // an older srpls without the command answers null
+		vscode.window.showWarningMessage('Conversion failed: the language server returned no result');
+		return;
+	}
+	const md = await vscode.workspace.openTextDocument({ language: doc.languageId, content: result.content });
+	await vscode.window.showTextDocument(md, vscode.ViewColumn.Beside);
+
+	const note = result.unconverted
+		? `: ${result.unconverted} statement(s) could not be converted and are listed at the top.`
+		: '.';
+	const flat = result.flat ? ' It is flat as there were no YANG models to bracket it with.' : '';
+	vscode.window.showWarningMessage(`Converted to MD-CLI. Review it before use${note}${flat}`);
 }
 
 async function gotoPath() {

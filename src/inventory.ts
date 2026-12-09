@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
+import { showStatePaths } from './statePaths';
+import type { LeafInfo, StatePath } from './webview/messages';
 
 export interface InventoryNode {
 	label: string;
@@ -31,7 +33,8 @@ function pretty(key: string, value: string): string {
 const ICONS: Record<string, string> = {
 	lag: 'lag', card: 'card', xiom: 'xiom', mda: 'mda',
 	'folder-l3': 'l3', 'folder-l2': 'l2', 'folder-sdp': 'sdp',
-	'spoke-sdp': 'spoke', 'mesh-sdp': 'mesh', 'folder-sap': 'sap', 'folder-routers': 'router',
+	'spoke-sdp': 'spoke', 'mesh-sdp': 'mesh', 'folder-sap': 'sap',
+	'subscriber-interface': 'subif', 'group-interface': 'grpif',
 };
 
 /** A SAP takes the icon of what it sits on (lag-1:100 → LAG, 1/1/c1/1:10 → port); connectors with a breakout get their own. */
@@ -42,8 +45,8 @@ function iconFor(node: InventoryNode): string | undefined {
 	if (node.kind === 'port') {
 		return node.attrs?.breakout ? 'breakout' : 'port';
 	}
-	if (node.kind === 'interface' && node.attrs?.id === 'system') {
-		return 'sysif';
+	if (node.kind === 'interface') {
+		return node.attrs?.id === 'system' ? 'sysif' : 'router';
 	}
 	if (node.kind === 'router') {
 		return ({ base: 'cog', management: 'mgmt' } as Record<string, string>)[node.attrs?.id?.toLowerCase() ?? ''];
@@ -91,6 +94,7 @@ function tooltip(node: InventoryNode): vscode.MarkdownString {
 export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode> {
 	private roots: InventoryNode[] = [];
 	private uri?: vscode.Uri;
+	private text = ''; // the text roots were built from: node lines point into it
 	private hideDisabled = false;
 	private seq = 0;
 	private readonly changed = new vscode.EventEmitter<void>();
@@ -107,13 +111,14 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 			return; // focus moved off editors (e.g. into this view): keep the current tree
 		}
 		const seq = ++this.seq;
+		const text = doc.getText();
 		const client = doc.languageId === 'sros' ? this.clientFor(doc) : undefined; // the view is SR OS only
 		let roots: InventoryNode[] = [];
 		if (client) {
 			try {
 				roots = (await client.sendRequest('workspace/executeCommand', {
 					command: 'srpls.inventory',
-					arguments: [doc.uri.toString(), doc.getText(), doc.languageId],
+					arguments: [doc.uri.toString(), text, doc.languageId],
 				}) as InventoryNode[] | null) ?? [];
 			} catch (err) {
 				client.error('srpls.inventory failed', err, false); // to the srpls output channel
@@ -123,8 +128,26 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 			return; // a newer refresh started meanwhile: its result wins
 		}
 		this.uri = doc.uri;
+		this.text = text;
 		this.roots = roots;
 		this.changed.fire();
+	}
+
+	/** Opens every state leaf of the node's config object, e.g. /state/port[port-id=1/1/c1/1]/oper-state. */
+	statePaths(node: InventoryNode): void {
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === this.uri?.toString());
+		const client = doc && this.clientFor(doc);
+		if (!client) {
+			return;
+		}
+		const request = (command: string, ...args: unknown[]) =>
+			client.sendRequest('workspace/executeCommand', { command, arguments: [doc.uri.toString(), ...args] });
+		showStatePaths(
+			node.label,
+			request('srpls.statePaths', this.text, node.line) as Thenable<StatePath[]>, // the text the tree's lines are from
+			(path) => request('srpls.stateLeaf', path) as Thenable<LeafInfo | null>,
+			this.extensionUri,
+		);
 	}
 
 	dispose(): void {
@@ -158,9 +181,8 @@ export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode>
 				? new vscode.ThemeIcon('check', new vscode.ThemeColor('charts.green'))
 				: new vscode.ThemeIcon('close', new vscode.ThemeColor('charts.red'));
 		}
-		if (node.attrs?.address) {
-			item.contextValue = 'hasAddress'; // shows the inline copy-address button
-		}
+		// Inline buttons: state paths for anything in the config, copy for addresses.
+		item.contextValue = [node.line >= 0 && 'object', node.attrs?.address && 'hasAddress'].filter(Boolean).join(' ');
 		if (node.attrs) { // folders and groups have no config behind them
 			item.tooltip = tooltip(node);
 		}

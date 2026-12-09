@@ -1,0 +1,20 @@
+{
+	// The webview script runs in the browser: DOM types, no Node. Built into out/webview.
+	"compilerOptions": {
+		"module": "ES2022",
+		"target": "ES2022",
+		"lib": [
+			"ES2023",
+			"DOM",
+			"DOM.Iterable"
+		],
+		"types": [],
+		"rootDir": ".",
+		"outDir": "../../out/webview",
+		"strict": true,
+		"forceConsistentCasingInFileNames": true
+	},
+	"include": [
+		"."
+	]
+}
