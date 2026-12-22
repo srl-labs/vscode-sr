@@ -276,7 +276,11 @@ export type Member = { value: string,
 /**
  * The lengths that a prefix in it may have: `longer`, `24..32`.
  */
-lengths?: string, line: number, };
+lengths?: string, 
+/**
+ * `true` for a `prefix-exclude`: the list does not hold what is in it. Absent for the others.
+ */
+exclude?: boolean, line: number, };
 
 export type Model = { nos: "sros" | "srlinux", format: "brace" | "flat" | "classic", 
 /**

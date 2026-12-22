@@ -158,7 +158,11 @@ function holds(model: Model, term: Term, input: Input, isRoute: boolean): boolea
 				return fitsMask(parsed, masked[1], masked[2], model.nos);
 			}
 			// Each is read, so that one that cannot be is not passed over.
-			return (isList ? lists().flat() : [{ value }]).map((net) => fits(parsed, net, field[0] === 'prefix')).includes(true);
+			const some = (nets: Array<Pick<Member, 'value' | 'lengths'>>) => nets.map((net) => fits(parsed, net, field[0] === 'prefix')).includes(true);
+			return isList ? lists().map((members) => {
+				const excluded = some(members.filter((member) => member.exclude));
+				return some(members.filter((member) => !member.exclude)) && !excluded;
+			}).includes(true) : some([{ value }]);
 		}
 	}
 	if ((last === 'protocol' || last === 'next-header') && !has('to')) {

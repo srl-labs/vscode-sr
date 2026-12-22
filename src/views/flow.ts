@@ -57,7 +57,7 @@ export const termText = ({ path, operator, value }: Term): string => (value ? `$
 /** `10.0.0.0/24 and longer, 10.1.0.0/24`. */
 function contents(model: Model, key: string): string | undefined {
 	const all = lookup(model, { collection: 'lists', key })?.members ?? [];
-	const texts = all.slice(0, 3).map(({ value, lengths }) => (lengths === 'longer' ? `${value} and longer` : lengths ? `${value} length ${lengths}` : value));
+	const texts = all.slice(0, 3).map(({ value, lengths, exclude }) => (exclude ? `not ${value}` : lengths === 'longer' ? `${value} and longer` : lengths ? `${value} length ${lengths}` : value));
 	return texts.join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : '') || undefined;
 }
 

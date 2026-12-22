@@ -149,8 +149,8 @@ export class ViewPanel implements vscode.Disposable {
 			} else if (needsYang(model)) {
 				this.post({ type: 'notice', notice: 'no-model', file });
 			} else {
-				this.post({ type: 'model', model, file });
 				this.drawn = doc.uri.toString();
+				this.post({ type: 'model', model, uri: this.drawn });
 				if (this.focusLine !== undefined) {
 					this.post({ type: 'focus', line: this.focusLine });
 					this.focusLine = undefined;

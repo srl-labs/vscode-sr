@@ -343,6 +343,7 @@ export function BoardView({ board, open, selected, reveal, query, menus, onOpen,
 
 	// Bring a selection made elsewhere (the editor cursor) into view, opening what hides it.
 	const revealed = useRef(0);
+	const tried = useRef(0); // opened once for: a filter may still hide the row
 	useEffect(() => {
 		if (!selected || reveal === revealed.current) {
 			return;
@@ -357,7 +358,8 @@ export function BoardView({ board, open, selected, reveal, query, menus, onOpen,
 			if (group) {
 				changes.push([group.id, true]);
 			}
-			if (changes.length && index.items.has(selected)) {
+			if (changes.length && index.items.has(selected) && tried.current !== reveal) {
+				tried.current = reveal;
 				onOpen(changes);
 			} else {
 				revealed.current = reveal;

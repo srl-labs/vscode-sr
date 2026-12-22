@@ -13,7 +13,7 @@ import { post, show } from './host';
 import { NoticeView } from './NoticeView';
 
 interface Scene {
-	file: string;
+	uri: string;
 	model: Model;
 	tabs: Tab[];
 }
@@ -39,7 +39,7 @@ export function App() {
 	const [allOpen, setAllOpen] = useState(false); // the board says whether everything on it is open
 	const searchBox = useRef<HTMLInputElement>(null);
 	const followed = useRef<string>(undefined); // the row the editor cursor was last in
-	const file = useRef<string>(undefined); // the config last drawn: a notice in between keeps what was open
+	const uri = useRef<string>(undefined); // the config last drawn: a notice in between keeps what was open
 	const live = useRef({ scene, current, selection });
 	live.current = { scene, current, selection };
 
@@ -70,7 +70,7 @@ export function App() {
 					setScene(undefined);
 					return;
 				}
-				if (file.current !== message.file) {
+				if (uri.current !== message.uri) {
 					setSelection(undefined);
 					setQuery('');
 					setOpens({});
@@ -85,8 +85,8 @@ export function App() {
 						setCurrent(tabs[0].id);
 					}
 				}
-				file.current = message.file;
-				setScene({ file: message.file, model: message.model, tabs });
+				uri.current = message.uri;
+				setScene({ uri: message.uri, model: message.model, tabs });
 			}
 		};
 		window.addEventListener('message', onMessage);
@@ -189,7 +189,7 @@ export function App() {
 			<div className="main">
 				{'columns' in tab
 					? <BoardView board={tab} open={opens[tab.id] ?? none} selected={selection?.tab === tab.id ? selection.item : undefined} reveal={reveal} query={query} menus={rowMenus} onOpen={onOpen} onPick={onPick} onShow={show} onAllOpen={setAllOpen} />
-					: <CardsView key={scene.file} tab={tab} query={query} />}
+					: <CardsView key={scene.uri} tab={tab} query={query} />}
 			</div>
 		</div>
 	);

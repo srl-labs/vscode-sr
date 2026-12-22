@@ -102,6 +102,11 @@ export function PanZoom({ children, fit }: { children: React.ReactNode; fit: unk
 				if (!d) {
 					return;
 				}
+				if (!(e.buttons & 1)) { // let go outside the box
+					drag.current = undefined;
+					setDragging(false);
+					return;
+				}
 				const dx = e.clientX - d.x;
 				const dy = e.clientY - d.y;
 				if (!d.moved && Math.hypot(dx, dy) < 4) {

@@ -7,7 +7,7 @@ import type { Model, Range } from '../model';
 export type Notice = 'loading' | 'no-server' | 'old-server' | 'no-model' | 'closed' | 'empty';
 
 export type HostMessage =
-	| { type: 'model'; model: Model; file: string }
+	| { type: 'model'; model: Model; uri: string } // the URI: files in two folders may have one name
 	| { type: 'notice'; notice: Notice; file: string; detail?: string }
 	| { type: 'cursor'; line: number }
 	| { type: 'focus'; line: number }; // show what is around this line

@@ -1,7 +1,7 @@
 // One kind of policy (routing policies, filters, QoS): what is defined in the middle, what applies it
 // on the left, and on the right what it is made of, as its prefix lists.
 
-import type { Collection, Entry, List, Model, Ref, Reference, RuleSet } from '../model';
+import type { Collection, Entry, List, Member, Model, Ref, Reference, RuleSet } from '../model';
 import { get, inOrder, lookup, refId, refTo } from './access';
 import { BoardMaker, type Board, type Item } from './board';
 import { termText } from './flow';
@@ -20,9 +20,11 @@ function sentence(entry: Entry): string {
 	return `${entry.conditions.map(termText).join(', ') || 'any'} → ${entry.verb ?? (entry.actions.map(termText).join(', ') || '…')}`;
 }
 
+const memberText = ({ value, lengths, exclude }: Member): string => [exclude && 'not', value, lengths].filter(Boolean).join(' ');
+
 /** `10.0.0.0/24 +2`. */
 function members({ members: all }: List): string | undefined {
-	return all.length ? `${[all[0].value, all[0].lengths].filter(Boolean).join(' ')}${all.length > 1 ? ` +${all.length - 1}` : ''}` : undefined;
+	return all.length ? `${memberText(all[0])}${all.length > 1 ? ` +${all.length - 1}` : ''}` : undefined;
 }
 
 export function usage(model: Model, id: 'policies' | 'filters' | 'qos', title: string, titles: [string, string, string]): Board | undefined {
@@ -46,7 +48,7 @@ export function usage(model: Model, id: 'policies' | 'filters' | 'qos', title: s
 			const item = board.row(column, ref, list.name, list, { facts: members(list) });
 			for (const [n, member] of list.members.entries()) {
 				const range = { line: member.line, endLine: member.line };
-				board.inside(item, board.item(`${item.id}/${n}`, () => ({ title: [member.value, member.lengths].filter(Boolean).join(' '), range })));
+				board.inside(item, board.item(`${item.id}/${n}`, () => ({ title: memberText(member), range })));
 			}
 			return item;
 		}),

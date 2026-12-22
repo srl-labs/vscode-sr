@@ -407,3 +407,17 @@ test('a packet is held against protocols by number, and against masks', () => {
 	assert.deepEqual(['2001:db8::5', '2001:db9::5'].map((src) => from('srlinux', '2001:db8:: mask ::ffff', src)), [true, false]);
 	assert.equal(from('sros', '10.0.0.0/24', '10.0.0.5'), true);
 });
+
+test('a prefix that a list excludes is not in it', () => {
+	const members = [{ value: '10.0.0.0/8', line: 1 }, { value: '10.1.0.0/16', exclude: true, line: 2 }];
+	const target = refTo('lists', 'match-list ip-prefix-list x');
+	const range = { line: 1, endLine: 2 };
+	const entry = { part: 'entry 10', name: '10', conditions: [{ path: ['src-ip', 'ip-prefix-list'], operator: '=' as const, value: 'x', line: 1, targets: [target] }], actions: [], verb: 'accept', outcome: 'accept' as const, range };
+	const filtered: Model = {
+		...model,
+		lists: { [target.key]: { type: 'match-list ip-prefix-list', name: 'x', section: 'filters', members, range } },
+		filters: { f: { type: 'ip-filter', name: 'f', range, entries: [entry], defaultAction: { ...entry, part: 'default-action', conditions: [], verb: 'drop', outcome: 'reject' } } },
+	};
+	const end = (src: string) => simulate(filtered, refTo('filters', 'f'), { src })?.end;
+	assert.deepEqual(['10.2.0.1', '10.1.0.1', '11.0.0.1'].map(end), [0, 1, 1]);
+});
