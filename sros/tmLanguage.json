@@ -12,16 +12,24 @@
 			"name": "comment.line.number-sign.sros"
 		},
 		"persistent-indices": {
-			"begin": "\\b(persistent-indices)\\s*\\{",
-			"beginCaptures": {
-				"1": { "name": "comment.block.persistent-indices.sros" }
-			},
+			"begin": "^\\s*persistent-indices\\s*\\{",
 			"end": "\\}",
 			"name": "comment.block.persistent-indices.sros",
 			"patterns": [
-				{ "include": "#persistent-indices" },
-				{ "match": "[^{}]+", "name": "comment.block.persistent-indices.sros" }
+				{ "include": "#string" },
+				{ "include": "#braces" }
 			]
+		},
+		"braces": {
+			"begin": "\\{",
+			"end": "\\}",
+			"patterns": [
+				{ "include": "#string" },
+				{ "include": "#braces" }
+			]
+		},
+		"string": {
+			"match": "\"[^\"]*\""
 		}
 	}
 }

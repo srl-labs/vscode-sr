@@ -1,0 +1,105 @@
+/* The policy flowchart (Flowchart.tsx), on top of base.css: usable in its own panel and in the canvas.
+   Flowchart shapes: diamonds ask, rectangles act, rounded terminators start and end. */
+
+.flow { position: relative; z-index: 0; }
+.flow-arrows { position: absolute; top: 0; left: 0; z-index: -1; pointer-events: none; overflow: visible; }
+.flow-arrow path { fill: none; stroke: var(--wire); stroke-width: 1.2; }
+.flow-arrow text { fill: var(--muted); }
+#flow-head path { fill: none; stroke: var(--wire); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Questions */
+.flow-entry { position: absolute; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding-right: 8px; text-align: right; line-height: 18px; }
+.flow-entry button:hover { text-decoration: underline; }
+.flow-entry span { max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--muted); }
+.flow-brace { position: absolute; overflow: visible; }
+.flow-brace path { fill: none; stroke: var(--wire); stroke-width: 1.2; }
+.flow-diamond { position: absolute; overflow: visible; cursor: pointer; }
+.flow-diamond polygon { fill: var(--raise); stroke: var(--rule); stroke-width: 1; }
+.flow-diamond:hover polygon { stroke: var(--wire); }
+.flow-diamond.selected polygon { stroke: var(--accent); stroke-width: 2; }
+.flow-question { position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; line-height: 18px; text-align: center; pointer-events: none; }
+.flow-question > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-question button { pointer-events: auto; }
+.flow-ref { color: var(--link); }
+.flow-ref:hover { text-decoration: underline; }
+
+/* Actions */
+.flow-box {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	padding: 0 10px;
+	text-align: center;
+	background: var(--raise);
+	border: 1px solid var(--rule);
+	border-radius: var(--radius);
+}
+.flow-box:hover { border-color: var(--wire); }
+.flow-box > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Start and end */
+.flow-term {
+	position: absolute;
+	display: grid;
+	place-items: center;
+	padding: 0 10px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	border: 1px solid var(--rule);
+	border-radius: 17px;
+}
+.flow-term.start, .flow-term.none { color: var(--muted); }
+.flow-term:not(.start, .none) { text-transform: uppercase; }
+.flow-term.none { border-style: dashed; }
+.flow-term.accept { color: var(--up); border-color: color-mix(in srgb, var(--up) 60%, transparent); }
+.flow-term.reject { color: var(--down); border-color: color-mix(in srgb, var(--down) 60%, transparent); }
+.flow-term.other { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+
+/* The panel around it (main.tsx). */
+.flow-app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+
+/* Pan and zoom (PanZoom.tsx) */
+.pan { position: relative; overflow: hidden; cursor: grab; touch-action: none; }
+.pan.dragging { cursor: grabbing; user-select: none; }
+.pan-inner { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.pan-controls { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; padding: 2px;
+	background: var(--vscode-editorWidget-background, var(--raise)); border: 1px solid var(--vscode-editorWidget-border, var(--rule)); border-radius: var(--radius); cursor: default; }
+
+/* A simulated route or packet (simulate.ts): its path lit, the rest dimmed. */
+.flow-arrow.lit path { stroke: var(--accent); stroke-width: 2; }
+.flow-arrow.lit text { fill: var(--fg); }
+#flow-head-lit path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.off { opacity: 0.35; }
+.flow-diamond.off { opacity: 0.35; }
+.flow-diamond.lit polygon { stroke: var(--accent); }
+.flow-diamond.stuck polygon { stroke: var(--warn); stroke-dasharray: 4 3; }
+.flow-box.lit, .flow-term.lit { border-color: var(--accent); }
+.flow-term.lit { border-width: 2px; }
+
+/* The simulator: a modal from the start terminator. */
+.flow-term.start { cursor: pointer; }
+.flow-term.start:hover { border-color: var(--accent); color: var(--fg); }
+.flow-stage { position: relative; display: grid; min-height: 0; }
+.flow-float {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 300px;
+	padding: 10px 12px;
+	background: var(--vscode-editorWidget-background, var(--raise));
+	border: 1px solid var(--vscode-editorWidget-border, var(--rule));
+	border-radius: calc(var(--radius) * 2);
+	box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgb(0 0 0 / 36%));
+}
+.flow-float header { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px 2px 0; }
+.flow-float h2 { margin: 0; font-size: 1em; font-weight: 600; }
+.flow-float label { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; color: var(--muted); }
+.flow-float .search { width: 100%; margin: 0; }
+.flow-float footer { display: flex; justify-content: flex-end; margin-top: 2px; }
+.flow-float footer button { padding: 3px 10px; border-radius: var(--radius); color: var(--vscode-button-secondaryForeground, var(--fg)); background: var(--vscode-button-secondaryBackground, var(--hover)); }

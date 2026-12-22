@@ -8,10 +8,14 @@ import {
 	NOS, NOSId, TrackedDocument,
 	VersionDetectedParams, ModelsNotFoundParams,
 } from './nos';
+import { guess } from './detect';
 import { sros } from './sros';
 import { srlinux } from './srlinux';
-import { InventoryNode, InventoryProvider, copyAddress } from './inventory';
-import { CanvasPanel } from './canvas/panel';
+import { InventoryView } from './inventory';
+import { COPIES, copyKey } from './views/inventory';
+import { CANVAS, POLICY_FLOW, ViewPanel } from './canvas/panel';
+import { requestPathAt } from './srpls';
+import { showStatePaths } from './statePaths';
 import * as semver from 'semver';
 import * as utils from './utils';
 
@@ -31,27 +35,85 @@ const nosMap: Record<NOSId, NOS> = {
 const clients = new Map<NOSId, lsp.LanguageClient>();
 const documents = new Map<string, TrackedDocument>();
 
-/** Only an SR OS config has these: the saved-config banner, `configure` (MD-CLI or classic), classic `exit all`. */
-const SROS_HINT = /^(# TiMOS-|\/?configure(\s*\{|\s*$| [a-z])|exit all\s*$)/m;
+/** What a row's context menu hands its commands (src/views/inventory.ts menu()), and which view the row is in. */
+interface RowMenu {
+	srIn: 'tree' | 'canvas';
+	srLabel: string;
+	srLine?: number;
+	srTo?: number;
+	srPath?: string;
+}
 
-/** A .cfg file opens as "Properties": switch it to SR OS when its first lines look like an SR OS config. */
-function detectSros(doc: vscode.TextDocument): void {
-	if (doc.languageId === 'properties' && doc.fileName.endsWith('.cfg') && SROS_HINT.test(doc.getText(new vscode.Range(0, 0, 100, 0)))) {
-		void vscode.languages.setTextDocumentLanguage(doc, 'sros');
+/** The language that a file was given with the command, by its URI, for when it is opened again. */
+const CHOSEN = 'srSyntax.chosenLanguages';
+
+/**
+ * A .cfg file opens as Properties, and other files as plain text: they become SR OS or SR Linux when
+ * they were made so before, or when their first lines look like a config of one.
+ *
+ * A change of language closes a document and opens it again. Then the language is what the user wants:
+ * nothing is guessed, and one that was chosen before is forgotten.
+ */
+class LanguageDetector {
+	private readonly open = new Set<string>();
+
+	constructor(private readonly state: vscode.Memento) {}
+
+	private get chosen(): Record<string, NOSId> {
+		return this.state.get<Record<string, NOSId>>(CHOSEN, {});
+	}
+
+	opened(doc: vscode.TextDocument): void {
+		const uri = doc.uri.toString();
+		// The next new file has the URI of an untitled one again.
+		const chosen = doc.isUntitled ? undefined : this.chosen[uri];
+		if (this.open.has(uri)) {
+			if (chosen && chosen !== doc.languageId) {
+				const { [uri]: _, ...others } = this.chosen;
+				void this.state.update(CHOSEN, others);
+			}
+			return;
+		}
+		this.open.add(uri);
+		if (doc.languageId in nosMap) {
+			return;
+		}
+		const id = chosen ?? guess(doc.languageId, doc.fileName, () => doc.getText(new vscode.Range(0, 0, 100, 0)));
+		if (id) {
+			void vscode.languages.setTextDocumentLanguage(doc, id);
+		}
+	}
+
+	closed(doc: vscode.TextDocument): void {
+		// By then a document whose language was changed is open again.
+		setTimeout(() => {
+			if (!vscode.workspace.textDocuments.some((open) => open.uri.toString() === doc.uri.toString())) {
+				this.open.delete(doc.uri.toString());
+			}
+		}, 0);
+	}
+
+	async choose(doc: vscode.TextDocument, id: NOSId): Promise<void> {
+		if (!doc.isUntitled) {
+			await this.state.update(CHOSEN, { ...this.chosen, [doc.uri.toString()]: id });
+		}
+		await vscode.languages.setTextDocumentLanguage(doc, id);
 	}
 }
 
-async function setLanguage(): Promise<void> {
+/** Makes the file of the editor SR OS or SR Linux, from any language, and remembers it for the file. */
+async function setLanguage(languages: LanguageDetector): Promise<void> {
 	const doc = vscode.window.activeTextEditor?.document;
 	if (!doc) {
+		void vscode.window.showInformationMessage('Open a file first, then set its language.');
 		return;
 	}
 	const pick = await vscode.window.showQuickPick(
-		(Object.entries(nosMap) as [NOSId, NOS][]).map(([id, nos]) => ({ label: nos.label, id })),
+		(Object.entries(nosMap) as [NOSId, NOS][]).map(([id, nos]) => ({ label: nos.label, id, picked: doc.languageId === id })),
 		{ placeHolder: 'Language for this file' },
 	);
 	if (pick) {
-		await vscode.languages.setTextDocumentLanguage(doc, pick.id);
+		await languages.choose(doc, pick.id);
 	}
 }
 
@@ -88,19 +150,20 @@ export async function activate(context: vscode.ExtensionContext) {
 	);
 
 	// The SR Tree is wired up before the server download/start, so its view and button work
-	// meanwhile (and if that fails); it refreshes once the clients exist, at the end.
-	const inventory = new InventoryProvider(getClientForDocument, context.extensionUri);
-	const inventoryView = vscode.window.createTreeView('srInventory', { treeDataProvider: inventory });
+	// meanwhile (and if that fails); it refreshes once the clients exist.
+	const inventory = new InventoryView(getClientForDocument, context.extensionUri);
+	const shownIn = (row: RowMenu) => (row.srIn === 'canvas' ? canvas : inventory); // canvas: made below, called later
 	let inventoryTimer: NodeJS.Timeout | undefined;
-	// The view shows while the last text editor was SR OS: a webview tab (the state view) keeps it.
+	// The view shows while the last text editor was SR OS: a webview tab (the state view) keeps it. An SR Linux
+	// editor keeps it as it is: an open tree says it does not do SR Linux.
 	const trackSros = (editor?: vscode.TextEditor) => {
-		if (editor) {
+		if (editor && editor.document.languageId !== 'srlinux') {
 			void vscode.commands.executeCommand('setContext', 'srInventory.sros', editor.document.languageId === 'sros');
 		}
 	};
 	trackSros(vscode.window.activeTextEditor);
 	const refreshInventory = () => {
-		if (inventoryView.visible) { // a hidden view catches up via onDidChangeVisibility
+		if (inventory.visible) { // a hidden view catches up when it is shown
 			void inventory.refresh();
 		}
 	};
@@ -109,57 +172,158 @@ export async function activate(context: vscode.ExtensionContext) {
 		inventoryTimer = setTimeout(refreshInventory, 300);
 	};
 	context.subscriptions.push(
-		inventoryView,
-		inventory,
+		vscode.window.registerWebviewViewProvider('srInventory', inventory, { webviewOptions: { retainContextWhenHidden: true } }),
 		{ dispose: () => clearTimeout(inventoryTimer) },
 		vscode.commands.registerCommand('srSyntax.showInventory', () => vscode.commands.executeCommand('srInventory.focus')),
-		vscode.commands.registerCommand('srSyntax.inventory.hideDisabled', () => inventory.setHideDisabled(true)),
-		vscode.commands.registerCommand('srSyntax.inventory.showDisabled', () => inventory.setHideDisabled(false)),
-		vscode.commands.registerCommand('srSyntax.inventory.copyAddress', copyAddress),
-		vscode.commands.registerCommand('srSyntax.inventory.statePaths', (node: InventoryNode) => inventory.statePaths(node)),
-		inventoryView.onDidChangeVisibility(refreshInventory),
-		vscode.window.onDidChangeActiveTextEditor(refreshInventory),
+		// The context menu of the rows of the SR Tree and the canvas: each command gets the row's data-vscode-context.
+		vscode.commands.registerCommand('srSyntax.tree.goto', (row: RowMenu) => shownIn(row).goTo(row.srLine)),
+		vscode.commands.registerCommand('srSyntax.tree.gotoLinked', (row: RowMenu) => shownIn(row).goTo(row.srTo)),
+		vscode.commands.registerCommand('srSyntax.tree.statePaths', (row: RowMenu) => {
+			const doc = shownIn(row).document;
+			const client = doc && getClientForDocument(doc);
+			if (client && row.srPath) {
+				showStatePaths(row.srLabel, row.srPath, doc, client, context.extensionUri);
+			}
+		}),
+		...COPIES.map((label) => vscode.commands.registerCommand(`srSyntax.tree.copy${label.replaceAll(' ', '')}`, (row: Record<string, string>) =>
+			vscode.env.clipboard.writeText(row[copyKey(label)]))),
+		vscode.window.onDidChangeActiveTextEditor((editor) => editor && refreshInventory()),
 		vscode.window.onDidChangeActiveTextEditor(trackSros),
 		vscode.workspace.onDidChangeTextDocument((e) => {
 			if (e.document === vscode.window.activeTextEditor?.document) { refreshSoon(); }
 		}),
 	);
-	// SR Canvas is wired up early for the same reason: it shows why it is empty until the server runs.
-	const canvas = new CanvasPanel(context.extensionUri, getClientForDocument, (uri) => documents.get(uri));
+	// The overview is wired up early for the same reason: it shows why it is empty until the server runs.
+	// The SR Tree goes with the config of the overview or policy viewer tab that comes to the front.
+	const showTreeOf = (doc: vscode.TextDocument) => {
+		if (doc.languageId === 'sros') {
+			void vscode.commands.executeCommand('setContext', 'srInventory.sros', true);
+		}
+		if (doc.uri.toString() !== inventory.document?.uri.toString()) {
+			void inventory.refresh(doc); // an SR Linux config: an open tree says it does not do it
+		}
+	};
+	const canvas = new ViewPanel(CANVAS, context.extensionUri, getClientForDocument, showTreeOf);
+	const flow = new ViewPanel(POLICY_FLOW, context.extensionUri, getClientForDocument, showTreeOf);
 	context.subscriptions.push(
 		canvas,
+		flow,
 		vscode.commands.registerCommand('srSyntax.showCanvas', () => {
-			const doc = vscode.window.activeTextEditor?.document;
-			if (doc && doc.languageId in nosMap) {
+			// From the SR Tree's button while a webview tab is in front: the config that the tree shows.
+			const doc = vscode.window.activeTextEditor?.document ?? inventory.document;
+			if (doc?.languageId === 'sros') {
 				canvas.show(doc);
 			} else {
-				void vscode.window.showInformationMessage('Open an SR Linux or SR OS config to show it on the SR Canvas.');
+				void vscode.window.showInformationMessage('Open an SR OS config to show the SR Overview.');
+			}
+		}),
+		vscode.commands.registerCommand('srSyntax.showPolicyFlow', () => {
+			const editor = vscode.window.activeTextEditor;
+			// From the SR Tree's button while a webview tab is in front: the config that the tree shows.
+			const doc = editor?.document ?? inventory.document;
+			if (doc && doc.languageId in nosMap) {
+				flow.show(doc, editor?.selection.active.line);
+			} else {
+				void vscode.window.showInformationMessage('Open an SR Linux or SR OS config to show the Policy Viewer.');
 			}
 		}),
 		vscode.window.onDidChangeActiveTextEditor((editor) => canvas.follow(editor)),
-		vscode.window.onDidChangeTextEditorSelection((event) => canvas.cursor(event)),
+		vscode.window.onDidChangeTextEditorSelection((event) => {
+			canvas.cursor(event);
+			flow.cursor(event);
+		}),
 	);
-	vscode.workspace.textDocuments.forEach(detectSros);
+	// What a file was made with the command holds for it in any window, also outside a workspace.
+	const languages = new LanguageDetector(context.globalState);
+	// Any plain text file activates the extension: the servers only start for a config, or a command that needs them.
+	let starting: Promise<boolean> | undefined;
+	const start = () => (starting ??= startServers(context).then((started) => {
+		if (started) {
+			updateStatusBar();
+			refreshInventory();
+			void canvas.refresh();
+			void flow.refresh();
+		} else {
+			starting = undefined; // the next config tries again
+		}
+		return started;
+	}));
+	const opened = (doc: vscode.TextDocument) => {
+		languages.opened(doc);
+		if (doc.languageId in nosMap) {
+			void start();
+		}
+	};
 	context.subscriptions.push(
-		vscode.workspace.onDidOpenTextDocument(detectSros),
-		vscode.commands.registerCommand('srSyntax.setLanguage', setLanguage),
+		vscode.workspace.onDidOpenTextDocument(opened),
+		vscode.workspace.onDidCloseTextDocument((doc) => languages.closed(doc)),
+		vscode.commands.registerCommand('srSyntax.setLanguage', () => setLanguage(languages)),
 	);
 
 	onDocumentParsed = (uri) => {
-		if (uri === vscode.window.activeTextEditor?.document.uri.toString()) { refreshSoon(); }
+		if (uri === (vscode.window.activeTextEditor?.document ?? inventory.document)?.uri.toString()) { refreshSoon(); }
 		canvas.changed(uri);
+		flow.changed(uri);
 	};
 
+	context.subscriptions.push(
+		vscode.commands.registerCommand('srSyntax.newConfig', async () => {
+			if (await start()) {
+				await createNewSRConfig();
+			}
+		}),
+		vscode.commands.registerCommand('srSyntax.restartServer', async () => {
+			if (!clients.size) {
+				await start();
+				return;
+			}
+			documents.clear();
+			await Promise.all(Array.from(clients.values(), (client) => client.restart()));
+			vscode.window.setStatusBarMessage('LSP servers restarted', 2000);
+			updateStatusBar();
+			void canvas.refresh();
+			void flow.refresh();
+		}),
+		vscode.commands.registerCommand('srSyntax.toggleFormat', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor) {
+				return;
+			}
+			await convertDocument(editor);
+		}),
+		vscode.commands.registerCommand('srSyntax.classicToMd', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor) {
+				return;
+			}
+			await convertClassic(editor.document);
+		}),
+		vscode.commands.registerCommand('srSyntax.selectVersion', async () => {
+			await selectVersionForActiveDocument();
+		}),
+		vscode.commands.registerCommand('srSyntax.selectPlatform', async () => {
+			await selectPlatformForActiveDocument();
+		}),
+		vscode.commands.registerCommand('srSyntax.showStatePaths', () => statePathsAtCursor(context.extensionUri)),
+		vscode.commands.registerCommand('srSyntax.gotoPath', async () => {
+			await gotoPath();
+		}),
+	);
+
+	vscode.workspace.textDocuments.forEach(opened);
+}
+
+/** Gets srpls and starts it for each system. Tells what went wrong; gives whether there are clients. */
+async function startServers(context: vscode.ExtensionContext): Promise<boolean> {
 	let cmd: string;
 	try {
 		cmd = await getOrDownloadSrpls(context.extensionPath);
+		await Promise.all((Object.values(nosMap) as NOS[]).map(nos => nos.fetchVersionMap()));
 	} catch (e: unknown) {
 		const msg = e instanceof Error ? e.message : String(e);
 		vscode.window.showErrorMessage(`Failed to prepare srpls: ${msg}`);
-		return;
+		return false;
 	}
-
-	await Promise.all((Object.values(nosMap) as NOS[]).map(nos => nos.fetchVersionMap()));
 
 	const startPromises = (Object.entries(nosMap) as [NOSId, NOS][]).map(([id, nos]) => {
 		fs.mkdirSync(nos.yangDir, { recursive: true });
@@ -187,7 +351,14 @@ export async function activate(context: vscode.ExtensionContext) {
 		clients.set(id, client);
 		return client.start();
 	});
-	await Promise.all(startPromises);
+	try {
+		await Promise.all(startPromises);
+	} catch (e: unknown) {
+		// The clients exist: Restart Language Server starts them.
+		const msg = e instanceof Error ? e.message : String(e);
+		vscode.window.showErrorMessage(`Failed to start srpls: ${msg}`);
+		return true;
+	}
 
 	// Send latest version and fetch known platforms from each server
 	for (const [id, nos] of Object.entries(nosMap) as [NOSId, NOS][]) {
@@ -218,45 +389,7 @@ export async function activate(context: vscode.ExtensionContext) {
 			// Server may not support knownPlatforms (e.g. SR OS) — leave empty
 		}
 	}
-
-	context.subscriptions.push(
-		vscode.commands.registerCommand('srSyntax.newConfig', async () => {
-			await createNewSRConfig();
-		}),
-		vscode.commands.registerCommand('srSyntax.restartServer', async () => {
-			documents.clear();
-			await Promise.all(Array.from(clients.values(), (client) => client.restart()));
-			vscode.window.setStatusBarMessage('LSP servers restarted', 2000);
-			updateStatusBar();
-			void canvas.refresh();
-		}),
-		vscode.commands.registerCommand('srSyntax.toggleFormat', async () => {
-			const editor = vscode.window.activeTextEditor;
-			if (!editor) {
-				return;
-			}
-			await convertDocument(editor);
-		}),
-		vscode.commands.registerCommand('srSyntax.classicToMd', async () => {
-			const editor = vscode.window.activeTextEditor;
-			if (!editor) {
-				return;
-			}
-			await convertClassic(editor.document);
-		}),
-		vscode.commands.registerCommand('srSyntax.selectVersion', async () => {
-			await selectVersionForActiveDocument();
-		}),
-		vscode.commands.registerCommand('srSyntax.selectPlatform', async () => {
-			await selectPlatformForActiveDocument();
-		}),
-		vscode.commands.registerCommand('srSyntax.gotoPath', async () => {
-			await gotoPath();
-		}),
-	);
-
-	refreshInventory();
-	void canvas.refresh();
+	return true;
 }
 
 /** Set once the views exist; called when the server has (re)parsed a document or loaded its model. */
@@ -537,7 +670,7 @@ async function applyServerDirective(editor: vscode.TextEditor, nos: NOSId, comma
 }
 
 function sortVersionsDescending(versions: string[]): string[] {
-	return [...versions].sort((a, b) => semver.rcompare(semver.coerce(a)!, semver.coerce(b)!));
+	return versions.toSorted((a, b) => semver.rcompare(semver.coerce(a)!, semver.coerce(b)!));
 }
 
 /** Find the LSP client for the given document's language. */
@@ -671,6 +804,24 @@ async function gotoPath() {
 	const pos = new vscode.Position(picked.line, 0);
 	editor.selection = new vscode.Selection(pos, pos);
 	editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+}
+
+/** The state paths of the object that the cursor is in. */
+async function statePathsAtCursor(extensionUri: vscode.Uri) {
+	const editor = vscode.window.activeTextEditor;
+	const client = editor && getClientForDocument(editor.document);
+	if (!client) { return; }
+
+	try {
+		const at = await requestPathAt(client, editor.document.uri, editor.selection.active.line);
+		if (at === null) {
+			void vscode.window.showInformationMessage('No config path on this line.');
+			return;
+		}
+		showStatePaths(at, at, editor.document, client, extensionUri);
+	} catch (err) {
+		void vscode.window.showErrorMessage(`No state paths: ${err instanceof Error ? err.message : String(err)}`);
+	}
 }
 
 export async function deactivate(): Promise<void> {
