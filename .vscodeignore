@@ -13,6 +13,8 @@ yarn-error.log*
 
 # Source and build metadata not needed at runtime
 src/**
+webview/**
+esbuild.mjs
 tsconfig*.json
 *.tsbuildinfo
 .eslintrc*

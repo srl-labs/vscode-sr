@@ -1,0 +1,113 @@
+/*
+ * The overview, on top of base.css. The board keeps its own layout: columns of group cards with links
+ * between them. Nothing animates except the chevron.
+ */
+
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+/* Tabs in the middle of the top bar, the active one underlined on the bar's bottom edge. One font size throughout; secondary text is muted, nothing else. */
+.app .tools { flex: 1 1 0; justify-content: flex-end; }
+.tabs { flex: none; align-self: stretch; display: flex; gap: 16px; margin: -4px 0 -5px; overflow-x: auto; scrollbar-width: none; }
+.tabs button { display: flex; align-items: center; padding: 0 2px; white-space: nowrap;
+	color: var(--vscode-panelTitle-inactiveForeground, var(--muted)); border-bottom: 1px solid transparent; }
+.tabs button:hover { color: var(--vscode-panelTitle-activeForeground, var(--fg)); }
+.tabs .current { color: var(--vscode-panelTitle-activeForeground, var(--fg)); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--accent)); }
+
+.main { display: flex; min-width: 0; min-height: 0; }
+
+/* The board: columns of group cards, links in the gutters between them. */
+.board { flex: 1; min-width: 0; overflow: auto; outline: none; }
+.sheet-of-rows { position: relative; min-width: 100%; }
+.heads { position: sticky; top: 0; z-index: 3; height: 34px; background: var(--vscode-editor-background); }
+.column-head { position: absolute; top: 0; line-height: 34px; padding-left: 4px; color: var(--muted); white-space: nowrap; }
+
+.group-box { position: absolute; top: 0; left: 0; border-radius: var(--radius); background: var(--raise); border: 1px solid var(--rule); }
+.row {
+	position: absolute;
+	top: 0;
+	left: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 8px 0 4px;
+	line-height: 22px;
+	white-space: nowrap;
+	cursor: pointer;
+	isolation: isolate;
+}
+.row::before { content: ''; position: absolute; inset: 0; z-index: -1; }
+.row:hover::before { background: var(--hover); }
+.row.head:hover::before { background: none; }
+.row .title { flex: 0 0 auto; max-width: 72%; overflow: hidden; text-overflow: ellipsis; }
+.row .sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.row .meta { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+/* In a narrow panel a row keeps its name; its description shows in the tooltip. */
+.tight .row:not(.head) .meta { display: none; }
+.tight .row .title { max-width: 100%; flex: 0 1 auto; }
+.twist { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+.flag { flex: none; margin-left: auto; color: var(--muted); }
+.meta + .flag { margin-left: 0; }
+.flag.undefined { color: var(--warn); }
+.row.head .count { margin-left: auto; }
+.row.head .meta + .count { margin-left: 0.5em; }
+.flag.up { color: var(--up); }
+.flag.down { color: var(--down); }
+.row.up .title, .row.down .title, .row.undefined .title, .row.unused .title { max-width: 50%; }
+.row.down .title { color: var(--muted); }
+.row.undefined .title { color: var(--warn); }
+.nothing { position: absolute; padding-left: 10px; color: var(--muted); }
+
+/* Tracing: what the selected or hovered row leads to and comes from stays, the rest steps back. */
+.tracing .row:not(.lit):not(.selected):not(.hot) { opacity: 0.35; }
+.tracing .row.head:not(.lit) { opacity: 0.7; }
+/* The whole trace tinted with the theme's accent (focusBorder, as the links), whatever the theme's selection colour; the selected row adds the focus outline. */
+.row.lit:not(.head)::before { background: var(--trace); }
+.row.hot:not(.selected):not(.lit):not(.head)::before { background: var(--hover); }
+.row.selected::before { background: color-mix(in srgb, var(--accent) 45%, var(--vscode-editor-background)); outline: 1px solid var(--accent); outline-offset: -1px; }
+.row.selected .meta, .row.selected .chevron { color: inherit; opacity: 0.8; }
+
+.links { position: absolute; top: 0; left: 0; pointer-events: none; }
+.link path { fill: none; stroke: var(--wire); stroke-width: 1.2; }
+.tracing .link:not(.lit) { opacity: 0.35; }
+.link.hot path { stroke: var(--fg); }
+.link.lit path { stroke: var(--accent); stroke-width: 2; }
+.tracing .link.hot { opacity: 1; }
+
+/* The System tab (Inspector.tsx): a card per section, its config as a tree in the board's rows. */
+.sections { flex: 1; min-width: 0; overflow: auto; padding: 8px 16px 24px; columns: 380px; column-gap: 16px; }
+.card { break-inside: avoid; margin-bottom: 10px; padding-bottom: 4px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raise); overflow: hidden; }
+.srow { display: flex; align-items: center; gap: 6px; height: 22px; padding-right: 8px; white-space: nowrap; cursor: pointer; }
+.srow:hover { background: var(--hover); }
+.srow.top { height: 28px; margin-bottom: 2px; border-bottom: 1px solid var(--hair); }
+.card:has(> .srow.top:only-child) { padding-bottom: 0; }
+.srow.top:only-child { margin-bottom: 0; border-bottom: 0; }
+.srow .title { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.srow.leaf .title { color: var(--muted); }
+.srow.top.fixed { padding-left: 12px; cursor: default; }
+.srow.top.fixed:hover { background: none; }
+.srow .value ~ .flag { margin-left: 0; }
+.sections .none { color: var(--muted); }
+.clab .dropdown { margin-left: auto; }
+.clab select { height: 20px; padding: 0 4px; font: inherit; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background);
+	border: 1px solid var(--vscode-dropdown-border, var(--border)); border-radius: var(--radius); }
+.clab .copy { padding: 0 8px; height: 20px; border-radius: var(--radius); color: var(--vscode-button-secondaryForeground, var(--fg)); background: var(--vscode-button-secondaryBackground, var(--hover)); }
+.clab .yaml { margin: 0; padding: 6px 12px 8px; overflow-x: auto; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 12px); line-height: 1.5; }
+.srow .value { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; }
+/* The jump button floats over the row's right end, so values and tags line up at the card's edge. */
+.srow { position: relative; }
+.srow .jump { position: absolute; right: 4px; margin: 0; background: var(--raise); }
+.srow:hover .jump, .srow .jump:focus-visible { visibility: visible; }
+
+/* Beside an editor the panel is narrow. */
+@media (max-width: 1040px) {
+	.search { width: 140px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chevron { transition: none; }
+}
+
+/* A row's button to its lines in the config, shown on hover. */
+.jump { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 -4px 0 auto; border-radius: var(--radius); color: var(--vscode-icon-foreground); visibility: hidden; }
+.jump:hover { background: var(--vscode-toolbar-hoverBackground); }
+.row:hover .jump, .row.selected .jump, .jump:focus-visible { visibility: visible; }
+.flag ~ .jump { margin-left: 0; }

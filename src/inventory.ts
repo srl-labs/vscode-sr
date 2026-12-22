@@ -1,46 +1,29 @@
+import * as fs from 'fs';
 import * as vscode from 'vscode';
-import * as lsp from 'vscode-languageclient/node';
-import { showStatePaths } from './statePaths';
-import type { LeafInfo, StatePath } from './webview/messages';
+import type * as lsp from 'vscode-languageclient/node';
+import { isOldServer, requestModel } from './srpls';
+import type { FromTree, ToTree, TreeRow } from './webview/messages';
+import { details, enabled, inventory, menu, search, type Details, type InventoryNode } from './views/inventory';
 
-export interface InventoryNode {
-	label: string;
-	line: number; // -1 for group headings and hardware implied by port ids
-	detail?: string;
-	kind?: string; // object keyword: card, port, sap, ...
-	state?: 'up' | 'down'; // admin state, when known
-	attrs?: Record<string, string>; // id plus selected config leaves
-	children?: InventoryNode[];
-}
+export type { InventoryNode };
 
-const ATTR_LABELS: Array<[string, string]> = [
-	['name', 'Name'], ['card-type', 'Type'], ['mda-type', 'Type'], ['xiom-type', 'Type'],
-	['description', 'Description'], ['address', 'Address'], ['far-end', 'Far End'], ['delivery-type', 'Delivery Type'], ['customer', 'Customer'],
-	['breakout', 'Breakout'], ['mode', 'Mode'], ['encap-type', 'Encapsulation'], ['mtu', 'MTU'],
-	['flavour', 'Type'], ['ip-prefix', 'Prefix'], ['block', 'Block'], ['algorithm', 'Algorithm'],
-];
-
-/** c4-25g → "c4-25g (4 × 25G)" */
-function pretty(key: string, value: string): string {
-	const m = key === 'breakout' ? /^c(\d+)-(\d+)g$/i.exec(value) : null;
-	return m ? `${value} (${m[1]} × ${m[2]}G)` : value;
-}
 
 /**
  * Icon per kind, from assets/icons/<icon>-<variant>.svg: `up`/`down` (green/red) when the
  * admin state is known, else the grey `light`/`dark` pair.
  */
 const ICONS: Record<string, string> = {
-	lag: 'lag', card: 'card', xiom: 'xiom', mda: 'mda',
-	'folder-l3': 'l3', 'folder-l2': 'l2', 'folder-sdp': 'sdp',
-	'spoke-sdp': 'spoke', 'mesh-sdp': 'mesh', 'folder-sap': 'sap',
+	lag: 'lag', pxc: 'pxc', card: 'card', xiom: 'xiom', mda: 'mda',
+	'folder-l3': 'l3', 'folder-l2': 'l2', 'folder-sdp': 'sdp', 'folder-mirror': 'mirror',
+	'folder-sap': 'sap',
 	'subscriber-interface': 'subif', 'group-interface': 'grpif',
+	'micro-segment-locator': 'usid', block: 'usid',
 };
 
-/** A SAP takes the icon of what it sits on (lag-1:100 → LAG, 1/1/c1/1:10 → port); connectors with a breakout get their own. */
+/** Links have one icon whatever they lead to, as do the two sides of a PXC, which are linked; connectors with a breakout get their own. */
 function iconFor(node: InventoryNode): string | undefined {
-	if (node.kind === 'sap') {
-		return node.attrs?.id?.startsWith('lag-') ? 'lag' : 'port';
+	if (node.link || (node.kind === 'port' && node.attrs?.id?.startsWith('pxc-'))) {
+		return 'link';
 	}
 	if (node.kind === 'port') {
 		return node.attrs?.breakout ? 'breakout' : 'port';
@@ -54,8 +37,8 @@ function iconFor(node: InventoryNode): string | undefined {
 	return node.kind && ICONS[node.kind];
 }
 
-/** Services show their admin state as a built-in tick or cross. */
-const SERVICES = new Set(['vprn', 'vpls', 'epipe', 'ies', 'ipipe', 'mirror-dest']);
+/** Services and SRv6 locators show their admin state as a built-in tick or cross. */
+const TICKED = new Set(['vprn', 'vpls', 'epipe', 'ies', 'ipipe', 'mirror-dest', 'locator']);
 
 /** Copies an interface's IP without the prefix length: 10.1.1.0/31 → 10.1.1.0. */
 export async function copyAddress(node: InventoryNode): Promise<void> {
@@ -66,133 +49,159 @@ export async function copyAddress(node: InventoryNode): Promise<void> {
 	}
 }
 
-/** "MDA 2", then one `Key: value` row per known setting, admin state last. */
-function tooltip(node: InventoryNode): vscode.MarkdownString {
-	const title = node.attrs?.title ?? node.label;
-	const md = new vscode.MarkdownString();
-	md.supportHtml = true; // hovers only allow `<span style="color:#hex;">`
-	md.appendMarkdown('**');
-	md.appendText(title);
-	md.appendMarkdown('**\n\n');
-	for (const [key, label] of ATTR_LABELS) {
-		const value = node.attrs?.[key];
-		if (value) {
-			md.appendMarkdown(`${label}: `);
-			md.appendText(pretty(key, value));
-			md.appendMarkdown('  \n');
-		}
-	}
-	if (node.state) {
-		md.appendMarkdown(node.state === 'up'
-			? 'Admin State: <span style="color:#3fb950;">Enabled</span>'
-			: 'Admin State: <span style="color:#f85149;">Disabled</span>');
-	}
-	return md;
+/** The title, then one `Key: value` line per known setting, admin state last. */
+function tooltip({ title, state, rows }: Details): string {
+	const admin = state && `Admin State: ${state === 'up' ? 'Enabled' : 'Disabled'}`;
+	return [title, ...rows.map(({ label, value }) => `${label}: ${value}`), admin].filter(Boolean).join('\n');
 }
 
-/** Explorer tree of hardware, ports, routers and services, built by the srpls.inventory command. */
-export class InventoryProvider implements vscode.TreeDataProvider<InventoryNode> {
+/**
+ * The SR Tree view: the hardware, ports, routers and services of the model that srpls has of the config, in one
+ * webview with the search and the Policy Viewer button. The page is media/srTree
+ * (index.html, main.css) and its script src/webview/srTree.ts, which draws the rows like VS Code's own tree.
+ */
+export class InventoryView implements vscode.WebviewViewProvider {
 	private roots: InventoryNode[] = [];
+	private loaded = false;
+	private srlinux = false; // the active config is SR Linux, which the tree does not do
+	private policies = false; // whether the config has a policy or a filter, for the Policy Viewer
+	private text = '';
 	private uri?: vscode.Uri;
-	private text = ''; // the text roots were built from: node lines point into it
 	private hideDisabled = false;
 	private seq = 0;
-	private readonly changed = new vscode.EventEmitter<void>();
-	readonly onDidChangeTreeData = this.changed.event;
+	private view?: vscode.WebviewView;
+	private readonly nodes = new Map<string, InventoryNode>(); // of the rows drawn, by id
 
 	constructor(
 		private readonly clientFor: (doc: vscode.TextDocument) => lsp.LanguageClient | undefined,
 		private readonly extensionUri: vscode.Uri,
 	) {}
 
-	async refresh(): Promise<void> {
-		const doc = vscode.window.activeTextEditor?.document;
+	get visible(): boolean {
+		return Boolean(this.view?.visible);
+	}
+
+	resolveWebviewView(view: vscode.WebviewView): void {
+		this.view = view;
+		const media = vscode.Uri.joinPath(this.extensionUri, 'media', 'srTree');
+		const out = vscode.Uri.joinPath(this.extensionUri, 'out', 'webview');
+		view.webview.options = { enableScripts: true, localResourceRoots: [media, out, vscode.Uri.joinPath(this.extensionUri, 'assets', 'icons')] };
+		view.webview.onDidReceiveMessage((message: FromTree) => this.receive(message));
+		view.onDidChangeVisibility(() => view.visible && void this.refresh()); // a hidden view catches up when shown
+		view.onDidDispose(() => { this.view = undefined; });
+		// index.html holds {{csp}}, {{css}} and {{js}}: the webview's source, its stylesheet and its built script.
+		const html = fs.readFileSync(vscode.Uri.joinPath(media, 'index.html').fsPath, 'utf8');
+		view.webview.html = html
+			.replaceAll('{{csp}}', view.webview.cspSource)
+			.replaceAll('{{css}}', view.webview.asWebviewUri(vscode.Uri.joinPath(media, 'main.css')).toString())
+			.replaceAll('{{js}}', view.webview.asWebviewUri(vscode.Uri.joinPath(out, 'srTree.js')).toString());
+		void this.refresh();
+	}
+
+	/** Shows the tree of doc, or of the active editor's config, or while a webview tab is in front that of the config that it shows. */
+	async refresh(doc = vscode.window.activeTextEditor?.document ?? this.document): Promise<void> {
 		if (!doc) {
-			return; // focus moved off editors (e.g. into this view): keep the current tree
+			return; // no config is open: keep the current tree
 		}
 		const seq = ++this.seq;
-		const text = doc.getText();
 		const client = doc.languageId === 'sros' ? this.clientFor(doc) : undefined; // the view is SR OS only
 		let roots: InventoryNode[] = [];
+		let loaded = false;
+		let policies = false;
 		if (client) {
 			try {
-				roots = (await client.sendRequest('workspace/executeCommand', {
-					command: 'srpls.inventory',
-					arguments: [doc.uri.toString(), text, doc.languageId],
-				}) as InventoryNode[] | null) ?? [];
+				const model = await requestModel(client, doc);
+				roots = model ? inventory(model) : [];
+				loaded = Boolean(model);
+				policies = Boolean(model && (Object.keys(model.policies).length || Object.keys(model.filters).length));
 			} catch (err) {
-				client.error('srpls.inventory failed', err, false); // to the srpls output channel
+				client.error('srpls/model failed', err, false); // to the srpls output channel
+				if (isOldServer(err)) {
+					roots = [{ label: 'srpls needs an update' }];
+				}
 			}
 		}
 		if (seq !== this.seq) {
 			return; // a newer refresh started meanwhile: its result wins
 		}
 		this.uri = doc.uri;
-		this.text = text;
 		this.roots = roots;
-		this.changed.fire();
+		this.srlinux = doc.languageId === 'srlinux';
+		this.policies = policies;
+		this.loaded = loaded; // the empty-tree note is for a config that was read, not for a server that is starting or failed
+		this.update();
 	}
 
-	/** Opens every state leaf of the node's config object, e.g. /state/port[port-id=1/1/c1/1]/oper-state. */
-	statePaths(node: InventoryNode): void {
-		const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === this.uri?.toString());
-		const client = doc && this.clientFor(doc);
-		if (!client) {
+	/** The config that the tree shows, if it is still open. */
+	get document(): vscode.TextDocument | undefined {
+		return vscode.workspace.textDocuments.find((d) => d.uri.toString() === this.uri?.toString());
+	}
+
+	/** Shows a line of the config, keeping the focus here. */
+	goTo(line: number | undefined): void {
+		if (line !== undefined && this.uri) {
+			void vscode.window.showTextDocument(this.uri, { selection: new vscode.Range(line, 0, line, 0), preserveFocus: true });
+		}
+	}
+
+	private receive(message: FromTree): void {
+		const node = (id: string) => this.nodes.get(id);
+		if ('search' in message) {
+			this.text = message.search;
+			this.update();
+		} else if ('open' in message) {
+			const of = node(message.open);
+			this.goTo(of?.to ?? of?.line); // a link goes to what it links to
+		} else if ('copyAddress' in message) {
+			const of = node(message.copyAddress);
+			void (of && copyAddress(of));
+		} else if ('statePaths' in message) {
+			const of = node(message.statePaths);
+			void (of?.path !== undefined && vscode.commands.executeCommand('srSyntax.tree.statePaths', { srIn: 'tree', srLabel: of.label, srPath: of.path }));
+		} else if ('hideDisabled' in message) {
+			this.hideDisabled = message.hideDisabled;
+			this.update();
+		} else if ('overview' in message) {
+			void vscode.commands.executeCommand('srSyntax.showCanvas');
+		} else {
+			void vscode.commands.executeCommand('srSyntax.showPolicyFlow');
+		}
+	}
+
+	private update(): void {
+		if (!this.view) {
 			return;
 		}
-		const request = (command: string, ...args: unknown[]) =>
-			client.sendRequest('workspace/executeCommand', { command, arguments: [doc.uri.toString(), ...args] });
-		showStatePaths(
-			node.label,
-			request('srpls.statePaths', this.text, node.line) as Thenable<StatePath[]>, // the text the tree's lines are from
-			(path) => request('srpls.stateLeaf', path) as Thenable<LeafInfo | null>,
-			this.extensionUri,
-		);
+		this.nodes.clear();
+		const rows = search(this.hideDisabled ? enabled(this.roots) : this.roots, this.text).map((node) => this.row(node, ''));
+		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- the webview API takes no origin
+		void this.view.webview.postMessage({ rows, loaded: this.loaded, hideDisabled: this.hideDisabled, policies: this.policies, srlinux: this.srlinux, found: this.hideDisabled ? search(this.roots, this.text).length > 0 : rows.length > 0 } satisfies ToTree);
 	}
 
-	dispose(): void {
-		this.changed.dispose();
-	}
-
-	setHideDisabled(hide: boolean): void {
-		this.hideDisabled = hide;
-		void vscode.commands.executeCommand('setContext', 'srInventory.hideDisabled', hide);
-		this.changed.fire();
-	}
-
-	getChildren(node?: InventoryNode): InventoryNode[] {
-		const nodes = node ? node.children ?? [] : this.roots;
-		// Folders and groups (not in the config: line -1) go too once everything in them is hidden.
-		return this.hideDisabled ? nodes.filter((n) => n.state !== 'down' && (n.line >= 0 || this.getChildren(n).length)) : nodes;
-	}
-
-	getTreeItem(node: InventoryNode): vscode.TreeItem {
-		const S = vscode.TreeItemCollapsibleState;
-		const open = node.line < 0 || node.kind === 'card' || node.kind === 'xiom' || node.kind === 'mda';
-		const state = !this.getChildren(node).length ? S.None : open ? S.Expanded : S.Collapsed;
-		const item = new vscode.TreeItem(node.label, state);
-		item.description = node.detail;
+	/** A node as it is drawn. Its id is its place: what it is, in what it is in. */
+	private row(node: InventoryNode, parent: string): TreeRow {
+		let id = `${parent}/${node.path ?? node.attrs?.title ?? node.label}`;
+		while (this.nodes.has(id)) {
+			id += '+';
+		}
+		this.nodes.set(id, node);
+		const told = details(node); // folders and groups have no config behind them
 		const icon = iconFor(node);
-		if (icon) {
-			const file = (variant: string) => vscode.Uri.joinPath(this.extensionUri, 'assets', 'icons', `${icon}-${variant}.svg`);
-			item.iconPath = node.state ? file(node.state) : { light: file('light'), dark: file('dark') };
-		} else if (node.kind && SERVICES.has(node.kind) && node.state) {
-			item.iconPath = node.state === 'up'
-				? new vscode.ThemeIcon('check', new vscode.ThemeColor('charts.green'))
-				: new vscode.ThemeIcon('close', new vscode.ThemeColor('charts.red'));
-		}
-		// Inline buttons: state paths for anything in the config, copy for addresses.
-		item.contextValue = [node.line >= 0 && 'object', node.attrs?.address && 'hasAddress'].filter(Boolean).join(' ');
-		if (node.attrs) { // folders and groups have no config behind them
-			item.tooltip = tooltip(node);
-		}
-		if (node.line >= 0) {
-			item.command = {
-				command: 'vscode.open',
-				title: 'Go to',
-				arguments: [this.uri, { selection: new vscode.Range(node.line, 0, node.line, 0) }],
-			};
-		}
-		return item;
+		const file = (variant: string) => this.view!.webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'assets', 'icons', `${icon}-${variant}.svg`)).toString();
+		return {
+			id,
+			label: node.label,
+			description: node.detail,
+			icon: icon
+				? { light: file(node.state ?? 'light'), dark: file(node.state ?? 'dark') }
+				: node.kind && TICKED.has(node.kind) && node.state ? (node.state === 'up' ? 'check' : 'close') : undefined,
+			tooltip: told && tooltip(told),
+			line: node.line !== undefined,
+			address: Boolean(node.attrs?.address),
+			statePaths: node.path !== undefined,
+			open: Boolean(node.open), // closed, unless a search found something in it
+			context: { ...menu(node), srIn: 'tree' },
+			children: (node.children ?? []).map((child) => this.row(child, id)),
+		};
 	}
 }

@@ -86,3 +86,25 @@ jobs:
             yarn-error.log*
             .npm/_logs/
           retention-days: 7
+
+  model-types:
+    name: Types match srpls
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compare src/model.ts with srpls main
+        run: |
+          url=https://raw.githubusercontent.com/srl-labs/srpls/main/bindings/model.ts
+          if ! curl -sSfL --retry 3 "$url" -o "$RUNNER_TEMP/model.ts"; then
+            echo "::error::Could not get bindings/model.ts from srpls main. Is the srpls change merged?"
+            exit 1
+          fi
+          if ! diff -u src/model.ts "$RUNNER_TEMP/model.ts"; then
+            echo "::error file=src/model.ts::Differs from srpls main. Run 'npm run model' with an up-to-date srpls checkout beside this one, and commit the result."
+            exit 1
+          fi

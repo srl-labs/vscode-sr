@@ -24,7 +24,8 @@
 		"vscode": "^1.106.0"
 	},
 	"activationEvents": [
-		"onLanguage:properties"
+		"onLanguage:properties",
+		"onLanguage:plaintext"
 	],
 	"main": "./out/extension",
 	"icon": "assets/logo.png",
@@ -115,27 +116,126 @@
 			{
 				"command": "srSyntax.showInventory",
 				"title": "Show SR Tree",
-				"icon": "$(list-tree)"
+				"icon": "assets/icons/sr.svg"
 			},
 			{
-				"command": "srSyntax.inventory.hideDisabled",
-				"title": "Hide Admin-Disabled",
-				"icon": "$(eye)"
+				"command": "srSyntax.showCanvas",
+				"title": "Show SR Overview",
+				"icon": "$(circuit-board)"
 			},
 			{
-				"command": "srSyntax.inventory.showDisabled",
-				"title": "Show Admin-Disabled",
-				"icon": "$(eye-closed)"
+				"command": "srSyntax.showPolicyFlow",
+				"title": "SR Syntax: Show Policy Viewer",
+				"icon": "$(type-hierarchy)"
 			},
 			{
-				"command": "srSyntax.inventory.copyAddress",
-				"title": "Copy IP Address",
-				"icon": "$(copy)"
-			},
-			{
-				"command": "srSyntax.inventory.statePaths",
-				"title": "Show State Paths",
+				"command": "srSyntax.showStatePaths",
+				"title": "SR Syntax: Show State Paths",
 				"icon": "$(pulse)"
+			},
+			{
+				"command": "srSyntax.tree.goto",
+				"title": "Go to Config"
+			},
+			{
+				"command": "srSyntax.tree.gotoLinked",
+				"title": "Go to Linked Object"
+			},
+			{
+				"command": "srSyntax.tree.statePaths",
+				"title": "Show State Paths"
+			},
+			{
+				"command": "srSyntax.tree.copyName",
+				"title": "Copy Name"
+			},
+			{
+				"command": "srSyntax.tree.copyIPv4Address",
+				"title": "Copy IPv4 Address"
+			},
+			{
+				"command": "srSyntax.tree.copyIPv6Address",
+				"title": "Copy IPv6 Address"
+			},
+			{
+				"command": "srSyntax.tree.copyDescription",
+				"title": "Copy Description"
+			},
+			{
+				"command": "srSyntax.tree.copyType",
+				"title": "Copy Type"
+			},
+			{
+				"command": "srSyntax.tree.copyPort",
+				"title": "Copy Port"
+			},
+			{
+				"command": "srSyntax.tree.copyVLAN",
+				"title": "Copy VLAN"
+			},
+			{
+				"command": "srSyntax.tree.copyBreakout",
+				"title": "Copy Breakout"
+			},
+			{
+				"command": "srSyntax.tree.copyPrefix",
+				"title": "Copy Prefix"
+			},
+			{
+				"command": "srSyntax.tree.copyBlock",
+				"title": "Copy Block"
+			},
+			{
+				"command": "srSyntax.tree.copyBlockPrefix",
+				"title": "Copy Block Prefix"
+			},
+			{
+				"command": "srSyntax.tree.copyFarEnd",
+				"title": "Copy Far End"
+			},
+			{
+				"command": "srSyntax.tree.copyDeliveryType",
+				"title": "Copy Delivery Type"
+			},
+			{
+				"command": "srSyntax.tree.copyCustomer",
+				"title": "Copy Customer"
+			},
+			{
+				"command": "srSyntax.tree.copyRouterID",
+				"title": "Copy Router ID"
+			},
+			{
+				"command": "srSyntax.tree.copyAS",
+				"title": "Copy AS"
+			},
+			{
+				"command": "srSyntax.tree.copyRD",
+				"title": "Copy RD"
+			},
+			{
+				"command": "srSyntax.tree.copyEVI",
+				"title": "Copy EVI"
+			},
+			{
+				"command": "srSyntax.tree.copyMode",
+				"title": "Copy Mode"
+			},
+			{
+				"command": "srSyntax.tree.copyEncapsulation",
+				"title": "Copy Encapsulation"
+			},
+			{
+				"command": "srSyntax.tree.copyMTU",
+				"title": "Copy MTU"
+			},
+			{
+				"command": "srSyntax.tree.copyAlgorithm",
+				"title": "Copy Algorithm"
+			},
+			{
+				"command": "srSyntax.tree.copyConfigPath",
+				"title": "Copy Config Path"
 			}
 		],
 		"viewsContainers": {
@@ -143,13 +243,14 @@
 				{
 					"id": "srInventoryContainer",
 					"title": "SR Tree",
-					"icon": "$(list-tree)"
+					"icon": "assets/icons/sr-mask.svg"
 				}
 			]
 		},
 		"views": {
 			"srInventoryContainer": [
 				{
+					"type": "webview",
 					"id": "srInventory",
 					"name": "SR Tree",
 					"when": "srInventory.sros"
@@ -157,37 +258,66 @@
 			]
 		},
 		"menus": {
-			"view/title": [
-				{
-					"command": "srSyntax.inventory.hideDisabled",
-					"when": "view == srInventory && !srInventory.hideDisabled",
-					"group": "navigation"
-				},
-				{
-					"command": "srSyntax.inventory.showDisabled",
-					"when": "view == srInventory && srInventory.hideDisabled",
-					"group": "navigation"
-				}
-			],
-			"view/item/context": [
-				{
-					"command": "srSyntax.inventory.copyAddress",
-					"when": "view == srInventory && viewItem =~ /hasAddress/",
-					"group": "inline"
-				},
-				{
-					"command": "srSyntax.inventory.statePaths",
-					"when": "view == srInventory && viewItem =~ /object/ && !srSyntax.isClassic",
-					"group": "inline"
-				}
+			"webview/context": [
+				{ "command": "srSyntax.tree.goto", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srGo", "group": "1_go@0" },
+				{ "command": "srSyntax.tree.gotoLinked", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srLinked", "group": "1_go@1" },
+				{ "command": "srSyntax.tree.statePaths", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srStatePaths", "group": "1_go@2" },
+				{ "command": "srSyntax.tree.copyName", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyName", "group": "2_copy@3" },
+				{ "command": "srSyntax.tree.copyIPv4Address", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyIPv4Address", "group": "2_copy@4" },
+				{ "command": "srSyntax.tree.copyIPv6Address", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyIPv6Address", "group": "2_copy@5" },
+				{ "command": "srSyntax.tree.copyDescription", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyDescription", "group": "2_copy@6" },
+				{ "command": "srSyntax.tree.copyType", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyType", "group": "2_copy@7" },
+				{ "command": "srSyntax.tree.copyPort", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyPort", "group": "2_copy@8" },
+				{ "command": "srSyntax.tree.copyVLAN", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyVLAN", "group": "2_copy@9" },
+				{ "command": "srSyntax.tree.copyBreakout", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyBreakout", "group": "2_copy@10" },
+				{ "command": "srSyntax.tree.copyPrefix", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyPrefix", "group": "2_copy@11" },
+				{ "command": "srSyntax.tree.copyBlock", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyBlock", "group": "2_copy@12" },
+				{ "command": "srSyntax.tree.copyBlockPrefix", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyBlockPrefix", "group": "2_copy@13" },
+				{ "command": "srSyntax.tree.copyFarEnd", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyFarEnd", "group": "2_copy@14" },
+				{ "command": "srSyntax.tree.copyDeliveryType", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyDeliveryType", "group": "2_copy@15" },
+				{ "command": "srSyntax.tree.copyCustomer", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyCustomer", "group": "2_copy@16" },
+				{ "command": "srSyntax.tree.copyRouterID", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyRouterID", "group": "2_copy@17" },
+				{ "command": "srSyntax.tree.copyAS", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyAS", "group": "2_copy@18" },
+				{ "command": "srSyntax.tree.copyRD", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyRD", "group": "2_copy@19" },
+				{ "command": "srSyntax.tree.copyEVI", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyEVI", "group": "2_copy@20" },
+				{ "command": "srSyntax.tree.copyMode", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyMode", "group": "2_copy@21" },
+				{ "command": "srSyntax.tree.copyEncapsulation", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyEncapsulation", "group": "2_copy@22" },
+				{ "command": "srSyntax.tree.copyMTU", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyMTU", "group": "2_copy@23" },
+				{ "command": "srSyntax.tree.copyAlgorithm", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyAlgorithm", "group": "2_copy@24" },
+				{ "command": "srSyntax.tree.copyConfigPath", "when": "(webviewId == 'srInventory' || webviewId == 'srCanvas') && srCopyConfigPath", "group": "2_copy@25" }
 			],
 			"commandPalette": [
 				{ "command": "srSyntax.classicToMd", "when": "srSyntax.isClassic && editorLangId == sros" },
 				{ "command": "srSyntax.toggleFormat", "when": "!srSyntax.isClassic" },
-				{ "command": "srSyntax.inventory.copyAddress", "when": "false" },
-				{ "command": "srSyntax.inventory.statePaths", "when": "false" },
-				{ "command": "srSyntax.inventory.hideDisabled", "when": "false" },
-				{ "command": "srSyntax.inventory.showDisabled", "when": "false" }
+				{ "command": "srSyntax.showCanvas", "when": "editorLangId == sros" },
+				{ "command": "srSyntax.showPolicyFlow", "when": "editorLangId == sros || editorLangId == srlinux" },
+				{ "command": "srSyntax.showStatePaths", "when": "(editorLangId == sros && !srSyntax.isClassic) || editorLangId == srlinux" },
+				{ "command": "srSyntax.tree.goto", "when": "false" },
+				{ "command": "srSyntax.tree.gotoLinked", "when": "false" },
+				{ "command": "srSyntax.tree.statePaths", "when": "false" },
+				{ "command": "srSyntax.tree.copyName", "when": "false" },
+				{ "command": "srSyntax.tree.copyIPv4Address", "when": "false" },
+				{ "command": "srSyntax.tree.copyIPv6Address", "when": "false" },
+				{ "command": "srSyntax.tree.copyDescription", "when": "false" },
+				{ "command": "srSyntax.tree.copyType", "when": "false" },
+				{ "command": "srSyntax.tree.copyPort", "when": "false" },
+				{ "command": "srSyntax.tree.copyVLAN", "when": "false" },
+				{ "command": "srSyntax.tree.copyBreakout", "when": "false" },
+				{ "command": "srSyntax.tree.copyPrefix", "when": "false" },
+				{ "command": "srSyntax.tree.copyBlock", "when": "false" },
+				{ "command": "srSyntax.tree.copyBlockPrefix", "when": "false" },
+				{ "command": "srSyntax.tree.copyFarEnd", "when": "false" },
+				{ "command": "srSyntax.tree.copyDeliveryType", "when": "false" },
+				{ "command": "srSyntax.tree.copyCustomer", "when": "false" },
+				{ "command": "srSyntax.tree.copyRouterID", "when": "false" },
+				{ "command": "srSyntax.tree.copyAS", "when": "false" },
+				{ "command": "srSyntax.tree.copyRD", "when": "false" },
+				{ "command": "srSyntax.tree.copyEVI", "when": "false" },
+				{ "command": "srSyntax.tree.copyMode", "when": "false" },
+				{ "command": "srSyntax.tree.copyEncapsulation", "when": "false" },
+				{ "command": "srSyntax.tree.copyMTU", "when": "false" },
+				{ "command": "srSyntax.tree.copyAlgorithm", "when": "false" },
+				{ "command": "srSyntax.tree.copyConfigPath", "when": "false" }
 			],
 			"editor/title": [
 				{
@@ -235,9 +365,12 @@
 	},
 	"scripts": {
 		"vscode:prepublish": "npm run compile",
-		"compile": "tsc -b . src/webview",
+		"compile": "tsc -b . src/webview && tsc -p webview && node esbuild.mjs",
 		"clean": "rm -rf out",
 		"watch": "tsc -b -w . src/webview",
+		"watch:webview": "node esbuild.mjs --watch",
+		"model": "node -e \"fs.copyFileSync('../srpls/bindings/model.ts', 'src/model.ts')\"",
+		"test": "esbuild test/*.test.ts --bundle --platform=node --outdir=out/test --log-level=warning && node --test \"out/test/*.test.js\"",
 		"lint": "npm run lint:oxlint",
 		"lint:oxlint": "oxlint .",
 		"package": "npx --yes @vscode/vsce package"
@@ -253,11 +386,16 @@
 		"@stylistic/eslint-plugin": "^2.9.0",
 		"@types/mocha": "^10.0.6",
 		"@types/node": "^22",
+		"@types/react": "19.3.3",
+		"@types/react-dom": "19.3.0",
 		"@types/semver": "^7.7.1",
 		"@types/vscode": "^1.100.0",
 		"@vscode/test-electron": "^2.3.9",
+		"esbuild": "0.28.2",
 		"eslint": "^9.13.0",
 		"oxlint": "^1.55.0",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
 		"typescript": "^5.9.2",
 		"typescript-eslint": "^8.39.0"
 	}
