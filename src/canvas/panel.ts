@@ -12,12 +12,11 @@ export interface PanelKind {
 	viewType: string;
 	title: string; // `SR Overview`, shown as `SR Overview: file.cfg`
 	script: string; // the bundle in out/webview: `canvas` loads canvas.js and canvas.css
-	icon: string; // assets/icons/<icon>-{light,dark}.svg
 	follows: boolean; // switch to whichever SR OS config becomes active, or stay with the one it was opened on
 }
 
-export const CANVAS: PanelKind = { viewType: 'srCanvas', title: 'SR Overview', script: 'canvas', icon: 'router', follows: true };
-export const POLICY_FLOW: PanelKind = { viewType: 'srPolicyFlow', title: 'Policy Viewer', script: 'flow', icon: 'router', follows: false };
+export const CANVAS: PanelKind = { viewType: 'srCanvas', title: 'SR Overview', script: 'canvas', follows: true };
+export const POLICY_FLOW: PanelKind = { viewType: 'srPolicyFlow', title: 'Policy Viewer', script: 'flow', follows: false };
 
 /**
  * A panel (a tab in the editor's group, not a split) that draws the model that srpls has of the config: the SR
@@ -55,13 +54,12 @@ export class ViewPanel implements vscode.Disposable {
 			return;
 		}
 		const root = vscode.Uri.joinPath(this.extensionUri, 'out', 'webview');
-		const icon = (theme: string) => vscode.Uri.joinPath(this.extensionUri, 'assets', 'icons', `${this.kind.icon}-${theme}.svg`);
 		this.panel = vscode.window.createWebviewPanel(this.kind.viewType, this.kind.title, { viewColumn: vscode.ViewColumn.Active }, {
 			enableScripts: true,
 			retainContextWhenHidden: true,
 			localResourceRoots: [root],
 		});
-		this.panel.iconPath = { light: icon('light'), dark: icon('dark') };
+		this.panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icons', 'sr.svg');
 		this.panel.webview.onDidReceiveMessage((message: WebviewMessage) => this.receive(message));
 		this.panel.onDidChangeViewState(({ webviewPanel }) => {
 			if (webviewPanel.active && this.doc) {

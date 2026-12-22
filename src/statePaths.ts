@@ -28,7 +28,7 @@ export function showStatePaths(
 		enableFindWidget: true,
 		retainContextWhenHidden: true, // else switching tabs reloads the page and the paths are gone
 	});
-	panel.iconPath = vscode.Uri.joinPath(extensionUri, 'assets', 'icons', `file-${doc.languageId}.svg`);
+	panel.iconPath = vscode.Uri.joinPath(extensionUri, 'assets', 'icons', 'sr.svg');
 	// oxlint-disable-next-line unicorn/require-post-message-target-origin -- the webview API takes no origin
 	const post = (message: ToWebview) => panel.webview.postMessage(message);
 	panel.webview.onDidReceiveMessage(async (msg: FromWebview) => {
